@@ -173,7 +173,9 @@ _Coming soon: links to each post._
 
 ## License
 
-_Coming soon._
+Copyright © 2026 Eesha Shahid. All rights reserved.
+
+The code is public to read, but it isn't licensed for reuse.
 
 ## Contact
 
