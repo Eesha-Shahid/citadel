@@ -1,12 +1,25 @@
 # Citadel
 
-A multi-tenant RAG platform that gives grounded answers with sources.
+**Multi-tenant RAG with grounded, cited answers.**
 
-Each organization gets its own isolated space. Users ask questions about their documents and get answers that cite the exact passages they came from. If the documents don't hold the answer, Citadel says so instead of guessing.
+[![CI](https://github.com/Eesha-Shahid/citadel/actions/workflows/ci.yml/badge.svg)](https://github.com/Eesha-Shahid/citadel/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-blue)
+![Next.js](https://img.shields.io/badge/Next.js-16-black)
+![Postgres](https://img.shields.io/badge/Postgres-pgvector-336791)
 
-> Status: early build. Features land one at a time. See [docs/roadmap.md](docs/roadmap.md).
+> 🚧 Early build. Features land one at a time. See the [roadmap](#roadmap).
 
-## Planned features
+## Demo
+
+_Coming soon: a short demo GIF and a live link._
+
+## Why Citadel
+
+Most RAG demos have three problems. They make things up, they leak data between users, and nobody measures how good they are.
+
+Citadel is built to fix all three. Each organization gets its own isolated space. Every answer cites the exact passages it came from. If the documents don't hold the answer, Citadel says so instead of guessing. And every change is measured against an evaluation suite before it ships.
+
+## Key features
 
 - **Tenant isolation** with Postgres row-level security
 - **Permission-aware retrieval**: users only get answers from documents they can see
@@ -17,7 +30,51 @@ Each organization gets its own isolated space. Users ask questions about their d
 - **Human-in-the-loop** review queue and corrections
 - **Evaluation suite** with retrieval and answer metrics, gated in CI
 
-## Stack
+## Architecture
+
+_Coming soon: a diagram of the request flow, ingestion pipeline and data stores._
+
+## How the AI works
+
+### Retrieval
+
+_Coming soon: chunking strategy, hybrid search and reranking._
+
+### Models
+
+_Coming soon: which models are used for embeddings, answers and judging, and why._
+
+### Hallucination control and guardrails
+
+_Coming soon: citation checks, claim verification, refusal logic and injection defense._
+
+## Evaluation results
+
+_Coming soon. Results will be measured on a fixed golden dataset._
+
+| Metric | Value |
+|---|---|
+| Retrieval recall@5 | TBD |
+| nDCG@10 | TBD |
+| Faithfulness | TBD |
+| Answer relevance | TBD |
+| p95 latency | TBD |
+| Cost per query | TBD |
+
+## Design decisions
+
+_Coming soon: the main trade-offs and why I made them._
+
+| Decision | Choice | Why |
+|---|---|---|
+| Tenant isolation | TBD | TBD |
+| Vector store | TBD | TBD |
+
+## Limitations
+
+_Coming soon: what Citadel doesn't do well yet._
+
+## Tech stack
 
 | Layer | Tech |
 |---|---|
@@ -27,18 +84,7 @@ Each organization gets its own isolated space. Users ask questions about their d
 | Local dev | Docker Compose |
 | CI | GitHub Actions |
 
-## Project layout
-
-```
-apps/
-  api/        FastAPI backend
-  web/        Next.js frontend
-infra/
-  db/         Database init scripts
-docs/         Roadmap and build notes
-```
-
-## Running locally
+## Quick start
 
 You need Docker Desktop (WSL2 backend on Windows), Node 22+ and [uv](https://docs.astral.sh/uv/).
 
@@ -61,6 +107,21 @@ npm run dev
 
 Open http://localhost:3000. It should say "API online".
 
+## Environment variables
+
+### API (`apps/api/.env`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `DATABASE_URL` | Yes | Postgres connection string |
+| `REDIS_URL` | Yes | Redis connection string |
+
+### Web (`apps/web/.env.local`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | Yes | Base URL of the API |
+
 ## Running tests
 
 ```bash
@@ -74,3 +135,46 @@ cd apps/web
 npm test            # unit tests (Vitest)
 npm run test:e2e    # end-to-end tests (Playwright)
 ```
+
+_Coming soon: running the evaluation suite locally and in CI._
+
+## Project structure
+
+```
+apps/
+  api/        FastAPI backend
+  web/        Next.js frontend
+infra/
+  db/         Database init scripts
+docs/         Roadmap and build notes
+```
+
+## Roadmap
+
+See [docs/roadmap.md](docs/roadmap.md) for the full list.
+
+- [x] Project foundation
+- [ ] Tenants and auth
+- [ ] Document ingestion
+- [ ] Retrieval
+- [ ] Cited answers
+- [ ] Hallucination control
+- [ ] Guardrails
+- [ ] Human-in-the-loop
+- [ ] Evaluation suite
+- [ ] Analytics
+- [ ] Deployment and observability
+
+## Blog series
+
+I'm writing about building Citadel on Medium.
+
+_Coming soon: links to each post._
+
+## License
+
+_Coming soon._
+
+## Contact
+
+Built by [Eesha Shahid](https://github.com/Eesha-Shahid).
