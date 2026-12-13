@@ -10,7 +10,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Citadel API"
     environment: str = "local"
-    database_url: str = "postgresql+asyncpg://citadel:citadel@localhost:5432/citadel"
+    database_url: str = "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel"
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]
 

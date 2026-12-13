@@ -96,6 +96,8 @@ docker compose up -d
 
 Check it: http://localhost:8000/health and http://localhost:8000/docs
 
+Postgres is exposed on port **5433** (not 5432) so it doesn't clash with a Postgres installed directly on your machine.
+
 **2. Start the web app**
 
 ```bash
