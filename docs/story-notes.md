@@ -31,3 +31,11 @@ Writing rules for the posts:
 - A race condition I hadn't thought about: two sign-ups with the same email at the same moment can both pass the "does it exist?" check. The unique constraint in the database is the real safety net.
 - My tests kept saying "fixture 'client' not found". The fixture clearly existed. Turns out my `git pull` had quietly failed because I had local changes. `git stash`, pull, `git stash pop` fixed it.
 - Tests run against a separate `citadel_test` database. Early on they would have wiped my dev data every run.
+
+## Tenants and auth: login and sessions
+
+- The session is a JWT in an httpOnly cookie. JavaScript can't read it, so an injected script can't steal it. SameSite=Lax blocks most cross-site request tricks.
+- Login gives the same error for "wrong password" and "no such email". Otherwise the login form tells attackers who has an account.
+- Even the timing had to match. If the email doesn't exist, I still check the password against a dummy hash, so both failures take about the same time.
+- Tests forge a token signature and send an expired token. Both must get 401.
+- Known limitation: logout deletes the cookie, but a copied token still works until it expires (24 hours). A blocklist or refresh tokens would fix it.

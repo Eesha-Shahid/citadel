@@ -72,7 +72,7 @@ _Coming soon: the main trade-offs and why I made them._
 
 ## Limitations
 
-_Coming soon: what Citadel doesn't do well yet._
+- **Sessions can't be revoked early.** Logout deletes the cookie, but a copied token stays valid until it expires (24 hours). A token blocklist or short-lived tokens with refresh tokens would fix this.
 
 ## Tech stack
 
