@@ -23,7 +23,8 @@ jobs:
           --health-cmd "pg_isready -U citadel"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DATABASE_URL: postgresql+asyncpg://citadel:citadel@localhost:5432/citadel
+      DATABASE_URL: postgresql+asyncpg://citadel_app:citadel_app@localhost:5432/citadel
+      DATABASE_ADMIN_URL: postgresql+asyncpg://citadel:citadel@localhost:5432/citadel
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
