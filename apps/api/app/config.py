@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-only-secret-change-me-in-production-0123456789"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60 * 24
+    remember_me_days: int = 30
     session_cookie_name: str = "citadel_session"
     cookie_secure: bool = False  # True in production (HTTPS only)
 

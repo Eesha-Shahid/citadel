@@ -57,3 +57,51 @@ Writing rules for the posts:
 - The app role can read and write data but can't create or drop tables. Least privilege.
 - Bug in review: my downgrade dropped the table first and then tried to remove its RLS policy. Undoing the migration crashed. Downgrade has to undo things in reverse order. CI now runs downgrade and upgrade on every push so it can't happen again.
 - Trade-off: users, orgs and memberships don't have RLS. Login has to find a user across all orgs. RLS protects tenant content, which is where the real data lives.
+
+## Tenants and auth: sign-in pages
+
+- The website and the API live on different ports, 3000 and 8000. Browsers are careful with cookies between two addresses. So the website never calls port 8000. It calls `/api/...` on itself and Next.js passes it on. To the browser it's one site, and the cookie just works.
+- Sign-up used to create the account but not sign you in. A new user would have filled in their email and password twice. One line fixed it: sign-up sets the session cookie too.
+- First version of the form used `useState` and `onSubmit` the old way. Then I asked "aren't we on React 19?" and switched to `useActionState`. React tracks the loading state and stops the page reload for me.
+- React 19 gotcha: after a form action finishes, React clears the form. On a wrong password that would have wiped the email too. Controlled inputs keep what was typed. I wrote a test to prove it.
+- Why the form action runs in the browser and not as a Server Action: on the server, the cookie from FastAPI would land on the Next.js server, not in the person's browser.
+- When to show errors: not while typing, only when you leave a field, and gone as soon as you start fixing it. The submit button is never disabled. Clicking it explains what's missing.
+- The first error box just repeated the API: "Incorrect email or password." It was correct but not helpful. Now every error has a title (what happened) and a hint (what to do). And errors never blame the person: "Something went wrong on our side".
+- After a wrong password the email stays, the password clears and the cursor goes back into it. Small, but it feels kind.
+- I noticed my built page didn't match my own design. The purple panel had lost its details, and the form was missing half its parts. Lesson: compare side by side, don't trust memory.
+- Google, Microsoft, SSO and "Forgot password" are in the design but not built. I hid them instead of shipping buttons that do nothing. Each one comes back in the step that builds it.
+- "Keep me signed in": unticked gives a session cookie (gone when the browser closes). Ticked gives a 30-day cookie. The JWT inside has its own expiry, so both clocks had to change together.
+- Password strength, take one: I wrote a points system (length, digits, capitals). Then I learned it rated `Password1!` and `Qwerty123456` as Strong. Switched to zxcvbn, which estimates how many guesses an attacker needs.
+- zxcvbn's word lists are big. Loaded with `import()` only when someone clicks into the password field. Measured on a production build: 489 KB on page load, 1,640 KB more only after clicking the field.
+- Bug: zxcvbn didn't notice `eesha2026` for someone named Eesha. I was passing "Eesha Shahid" as one word. Splitting names and emails into separate words fixed it.
+- Race condition: type fast and two strength checks can finish in the wrong order. A cleanup function in `useEffect` throws away the old answer.
+- Windows gotcha: every test crashed before running, even old ones. My Node was too old for a package the tests use. Updating Node fixed it.
+- Another one: I ran `npm install` from the repo root by accident. It made a stray `package-lock.json`, and Next.js then thought the whole repo was the app. The error said "Proxy is missing expected function export name", which had nothing to do with the real cause. Pinned the app's root in the config.
+- Test gotcha: my tests found two "Sign in" buttons. Each test's form stayed on the page for the next test. Needed a cleanup step after every test.
+
+## Tenants and auth: the guard
+
+- Next.js 16 renamed `middleware.ts` to `proxy.ts`. It runs before every page.
+- The docs call it an "optimistic check". It's a quick guess about where to send someone. The API still checks every request properly.
+- Surprise: a JWT's payload isn't secret. It's only encoded, not encrypted. Paste one into jwt.io and you can read the user ID and expiry. The signature is what stops tampering, and only the API can check it.
+- So the guard reads `exp` but doesn't check the signature. A fake token gets you past the guard to an empty page, and the API refuses it. Keeping the secret key in one place matters more.
+- Seconds vs milliseconds: JWT `exp` is in seconds, JavaScript's `Date.now()` is in milliseconds. Forget to multiply by 1000 and every session looks expired.
+- Open redirects: `/login?next=https://evil.example` would send people to a fake site right after a real sign-in. `next` must be a path on our own site. Watch out for `//evil.example` and `/\evil.example` too, since browsers treat both as another website.
+- Made the clock a parameter (`now = Date.now()`) so tests pass on any day.
+
+## Tenants and auth: the home page and sign out
+
+- The home page fetches who you are on the server, so it arrives already filled in. No "loading" flash while the browser asks "who am I?".
+- Gotcha: the server isn't your browser, so it has no cookies. It has to read the cookie from your request and pass it to the API itself.
+- Next.js 16 calls `/` a "Partial Prerender". The frame is built once and sent instantly. Your details stream in a moment later. Anything that reads cookies has to sit inside a Suspense boundary, or the build complains.
+- Asking for "me" and "my workspaces" one after the other made you wait twice. `Promise.all` starts both at once.
+- A loop I almost shipped: a cookie that looks fresh but the API rejects. The guard lets you into `/`, the API says 401, we send you to `/login`, the guard sees a "fresh" cookie and sends you back to `/`. Forever. Fix: a tiny `/session-ended` route that deletes the cookie first. Tested it by forging a cookie by hand.
+- The API's logout answers 204 with no body. Calling `res.json()` on nothing throws. One more line in the fetch helper.
+- After signing out, `router.refresh()` throws away pages Next.js kept in memory, so the Back button can't show your workspaces anymore.
+- If signing out fails, the button says so and stays put. Pretending you're signed out while the cookie is still there would be worse.
+- `import "server-only"` makes the build fail if server code ever ends up in the browser. A cheap safety lock.
+
+## Tenants and auth: what's left for later
+
+- Password reset, Google and Microsoft sign-in, and SSO are designed but not built. They're on the roadmap under "Later".
+- The strength meter only guides. The API still accepts any 8-character password, including common ones. Checking that on the server is on the list too.

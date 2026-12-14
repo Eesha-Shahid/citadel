@@ -86,7 +86,7 @@ _Coming soon: the main trade-offs and why I made them._
 
 ## Quick start
 
-You need Docker Desktop (WSL2 backend on Windows), Node 22+ and [uv](https://docs.astral.sh/uv/).
+You need Docker Desktop (WSL2 backend on Windows), Node 22.19 or newer (24 LTS recommended) and [uv](https://docs.astral.sh/uv/).
 
 **1. Start the database, Redis and the API**
 

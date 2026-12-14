@@ -84,3 +84,21 @@ async def test_logout_clears_the_session(client):
 
     assert logout.status_code == 204
     assert after.status_code == 401
+
+
+async def test_remember_me_keeps_you_signed_in_for_30_days(client):
+    await client.post("/auth/signup", json=USER)
+    response = await client.post(
+        "/auth/login",
+        json={"email": USER["email"], "password": USER["password"], "remember": True},
+    )
+
+    assert f"Max-Age={30 * 24 * 60 * 60}" in response.headers["set-cookie"]
+
+
+async def test_without_remember_me_the_cookie_ends_with_the_browser(client):
+    response = await signup_and_login(client)
+
+    set_cookie = response.headers["set-cookie"]
+    assert "Max-Age" not in set_cookie
+    assert "expires" not in set_cookie.lower()
