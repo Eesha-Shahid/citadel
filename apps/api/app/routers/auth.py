@@ -1,3 +1,6 @@
+import uuid
+from datetime import timedelta
+
 from fastapi import APIRouter, HTTPException, Response, status
 
 from app.config import get_settings
@@ -9,12 +12,24 @@ from app.services import auth as auth_service
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def set_session_cookie(response: Response, token: str) -> None:
+def sign_in(response: Response, user_id: uuid.UUID, *, remember: bool) -> None:
+    """Puts a session cookie on the response.
+
+    remember=True: the cookie and token last 30 days, even after the browser closes.
+    remember=False: the cookie goes away when the browser closes.
+    """
     settings = get_settings()
+    if remember:
+        lifetime = timedelta(days=settings.remember_me_days)
+        token = create_access_token(user_id, expires_in=lifetime)
+        max_age: int | None = int(lifetime.total_seconds())
+    else:
+        token = create_access_token(user_id)
+        max_age = None  # no Max-Age means "only until the browser closes"
     response.set_cookie(
         key=settings.session_cookie_name,
         value=token,
-        max_age=settings.access_token_minutes * 60,
+        max_age=max_age,
         httponly=True,  # JavaScript can't read it, so XSS can't steal it
         secure=settings.cookie_secure,  # only sent over HTTPS in production
         samesite="lax",  # not sent on most cross-site requests
@@ -32,7 +47,7 @@ async def signup(data: SignupRequest, response: Response, session: SessionDep) -
             detail="An account with this email already exists.",
         ) from None
     # The account exists now, so sign them in straight away.
-    set_session_cookie(response, create_access_token(user.id))
+    sign_in(response, user.id, remember=True)
     return UserOut.model_validate(user)
 
 
@@ -45,7 +60,7 @@ async def login(data: LoginRequest, response: Response, session: SessionDep) -> 
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password."
         )
-    set_session_cookie(response, create_access_token(user.id))
+    sign_in(response, user.id, remember=data.remember)
     return UserOut.model_validate(user)
 
 
