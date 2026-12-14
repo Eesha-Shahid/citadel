@@ -22,3 +22,12 @@ Writing rules for the posts:
 - Users don't have an org_id. One person can be in many orgs, like Slack workspaces. A memberships table links them.
 - Role column: text with a CHECK constraint instead of a Postgres ENUM. ENUM types are painful to change later. Text plus CHECK is easy to extend.
 - Added a naming convention for constraints so Alembic can rename or drop them safely later.
+
+## Tenants and auth: sign-up
+
+- Passwords are hashed with Argon2. It's slow on purpose so attackers can't try billions of guesses.
+- Sign-up does three things in one transaction: create the user, create their personal org, make them the owner. All or nothing.
+- Emails are lowercased first. Otherwise "Eesha@Example.com" and "eesha@example.com" could be two accounts.
+- A race condition I hadn't thought about: two sign-ups with the same email at the same moment can both pass the "does it exist?" check. The unique constraint in the database is the real safety net.
+- My tests kept saying "fixture 'client' not found". The fixture clearly existed. Turns out my `git pull` had quietly failed because I had local changes. `git stash`, pull, `git stash pop` fixed it.
+- Tests run against a separate `citadel_test` database. Early on they would have wiped my dev data every run.
