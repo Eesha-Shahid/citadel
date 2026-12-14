@@ -88,3 +88,20 @@ Writing rules for the posts:
 - Seconds vs milliseconds: JWT `exp` is in seconds, JavaScript's `Date.now()` is in milliseconds. Forget to multiply by 1000 and every session looks expired.
 - Open redirects: `/login?next=https://evil.example` would send people to a fake site right after a real sign-in. `next` must be a path on our own site. Watch out for `//evil.example` and `/\evil.example` too, since browsers treat both as another website.
 - Made the clock a parameter (`now = Date.now()`) so tests pass on any day.
+
+## Tenants and auth: the home page and sign out
+
+- The home page fetches who you are on the server, so it arrives already filled in. No "loading" flash while the browser asks "who am I?".
+- Gotcha: the server isn't your browser, so it has no cookies. It has to read the cookie from your request and pass it to the API itself.
+- Next.js 16 calls `/` a "Partial Prerender". The frame is built once and sent instantly. Your details stream in a moment later. Anything that reads cookies has to sit inside a Suspense boundary, or the build complains.
+- Asking for "me" and "my workspaces" one after the other made you wait twice. `Promise.all` starts both at once.
+- A loop I almost shipped: a cookie that looks fresh but the API rejects. The guard lets you into `/`, the API says 401, we send you to `/login`, the guard sees a "fresh" cookie and sends you back to `/`. Forever. Fix: a tiny `/session-ended` route that deletes the cookie first. Tested it by forging a cookie by hand.
+- The API's logout answers 204 with no body. Calling `res.json()` on nothing throws. One more line in the fetch helper.
+- After signing out, `router.refresh()` throws away pages Next.js kept in memory, so the Back button can't show your workspaces anymore.
+- If signing out fails, the button says so and stays put. Pretending you're signed out while the cookie is still there would be worse.
+- `import "server-only"` makes the build fail if server code ever ends up in the browser. A cheap safety lock.
+
+## Tenants and auth: what's left for later
+
+- Password reset, Google and Microsoft sign-in, and SSO are designed but not built. They're on the roadmap under "Later".
+- The strength meter only guides. The API still accepts any 8-character password, including common ones. Checking that on the server is on the list too.
