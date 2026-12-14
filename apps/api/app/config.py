@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     session_cookie_name: str = "citadel_session"
     cookie_secure: bool = False  # True in production (HTTPS only)
 
+    # Ingestion. Uploaded files live here, shared by the API and the worker.
+    upload_dir: str = "./data/uploads"
+    max_upload_mb: int = 25
+    # A free local embedding model (MIT licence). Downloads once, about 67 MB.
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+
 
 @lru_cache
 def get_settings() -> Settings:

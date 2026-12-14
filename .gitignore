@@ -17,3 +17,6 @@ node_modules/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local uploads and the downloaded embedding model
+apps/api/data/
