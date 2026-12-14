@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { NextConfig } from "next";
 
 // Where the FastAPI server lives. Only the Next.js server uses this,
@@ -8,6 +10,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
+    // This folder is the app. Without this, a stray lockfile higher up can make
+    // Next.js treat the whole repo as the app and fail to find files like proxy.ts.
+    root: path.join(__dirname),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
