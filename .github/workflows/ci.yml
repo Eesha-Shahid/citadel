@@ -32,6 +32,9 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run alembic upgrade head
+      # Prove every migration can be undone and redone cleanly.
+      - run: uv run alembic downgrade base
+      - run: uv run alembic upgrade head
       - run: uv run pytest -q
 
   web:
