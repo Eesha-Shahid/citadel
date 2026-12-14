@@ -115,8 +115,11 @@ Open http://localhost:3000. It should say "API online".
 
 | Variable | Required | Description |
 |---|---|---|
-| `DATABASE_URL` | Yes | Postgres connection string |
+| `DATABASE_URL` | Yes | Postgres URL the app uses. Must be the limited `citadel_app` role so row-level security applies |
+| `DATABASE_ADMIN_URL` | Yes | Postgres URL for migrations (owner role) |
+| `APP_DB_PASSWORD` | Production | Password given to the `citadel_app` role when migrations create it |
 | `REDIS_URL` | Yes | Redis connection string |
+| `JWT_SECRET` | Production | Secret for signing session tokens. Use a long random value |
 
 ### Web (`apps/web/.env.local`)
 
