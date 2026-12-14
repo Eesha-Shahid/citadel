@@ -1,26 +1,39 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/* Design tokens from the Citadel designs */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-canvas: #f8f8fa;
+  --color-rail: #f7f7f9;
+  --color-ink: #1c1b22;
+  --color-muted: #6b6a76;
+  --color-faint: #9b9aa6;
+  --color-line: #eaeaee;
+  --color-line-strong: #dadae0;
+
+  --color-violet: #6e56cf;
+  --color-violet-deep: #5b45b8;
+  --color-violet-soft: #f1eefe;
+  --color-violet-line: #ddd6fb;
+
+  --color-mint: #3b8a73;
+  --color-mint-soft: #eef5f1;
+  --color-amber: #b4690e;
+  --color-amber-soft: #fef4e4;
+  --color-coral: #c95a5e;
+  --color-coral-soft: #faf0f0;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--color-canvas);
+  color: var(--color-ink);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
 }
