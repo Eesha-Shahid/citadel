@@ -60,8 +60,8 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function login(email: string, password: string): Promise<User> {
-  return postJson<User>("/auth/login", { email, password });
+export function login(email: string, password: string, remember = false): Promise<User> {
+  return postJson<User>("/auth/login", { email, password, remember });
 }
 
 export function signup(input: SignupInput): Promise<User> {
