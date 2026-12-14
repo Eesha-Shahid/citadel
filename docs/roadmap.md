@@ -6,7 +6,7 @@ Built one feature at a time. Each step ends with tests and a Medium post.
 |---|---|---|
 | 0 | Foundation: repo, Docker Compose, API and web skeletons, CI | ✅ Done |
 | 1 | Tenants and auth: orgs, users, roles, row-level security, sign-in pages | ✅ Done |
-| 2 | Document ingestion pipeline | |
+| 2 | Document ingestion pipeline | 🚧 In progress |
 | 3 | Retrieval: vector + hybrid search, permissions | |
 | 4 | Answering with streamed citations | |
 | 5 | Hallucination control | |
@@ -25,13 +25,15 @@ Designed, but waiting for the feature that needs them. Each one comes back in it
 - Reject common and leaked passwords on the API, not just in the browser
 - Sign-in for company SSO
 - End-to-end browser tests (Playwright) for sign-up, sign-in and sign-out
+- S3 file storage instead of the local uploads volume (with deployment)
+- Reading scanned PDFs (OCR)
 
 ## Medium series: "Building Citadel"
 
 | # | Post | Status |
 |---|---|---|
 | 0 | Why I'm building a multi-tenant RAG platform | Draft after Step 0 |
-| 1 | Keeping tenants apart with Postgres row-level security | Ready to write |
+| 1 | Keeping tenants apart with Postgres row-level security | Drafted, images ready |
 | 2 | Turning messy PDFs into searchable knowledge | |
 | 3 | Why vector search alone wasn't enough | |
 | 4 | Making every answer show its sources | |

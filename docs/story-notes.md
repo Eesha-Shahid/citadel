@@ -105,3 +105,12 @@ Writing rules for the posts:
 
 - Password reset, Google and Microsoft sign-in, and SSO are designed but not built. They're on the roadmap under "Later".
 - The strength meter only guides. The API still accepts any 8-character password, including common ones. Checking that on the server is on the list too.
+
+## Document ingestion: the plan
+
+- Ingestion turns an uploaded file into searchable pieces: save the file, pull out the text with page numbers, split it into overlapping chunks, turn each chunk into a vector, store it all. Only then can RAG search it.
+- The slow part runs in a background worker (arq on the Redis we already had), so an upload returns straight away. The document moves through `queued`, `processing`, then `ready` or `failed`.
+- The worker has no web request and no cookie. It has to tell Postgres which org it's working for, or row-level security shows it nothing. The fail-closed rule from Feature 1 protects the worker too.
+- I chose a free local embedding model, BAAI/bge-small-en-v1.5 through fastembed. No API key, no bill, 384 numbers per chunk, about 67 MB to download once. OpenAI would have cost well under a dollar for this whole feature, but free and offline felt right while learning. It sits behind a small interface, so it can be swapped later.
+- The model reads at most 512 tokens at a time, so chunks have to stay under that.
+- Plan change: I meant to use MinIO for file storage, then found MinIO stopped publishing Docker images in October 2025. `docker pull minio/minio` just fails now. So files go in a shared disk volume behind a small storage interface, and S3 comes when we deploy. Lesson: check a tool is still alive before you plan around it.
