@@ -57,6 +57,8 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   if (!res.ok) {
     throw new ApiError(res.status, await readError(res));
   }
+  // 204 means "done, nothing to send back", so there's no JSON to read.
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -66,4 +68,8 @@ export function login(email: string, password: string, remember = false): Promis
 
 export function signup(input: SignupInput): Promise<User> {
   return postJson<User>("/auth/signup", input);
+}
+
+export function logout(): Promise<void> {
+  return postJson<void>("/auth/logout", {});
 }

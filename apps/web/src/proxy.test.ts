@@ -48,4 +48,9 @@ describe("proxy", () => {
   it("lets anyone see the sign-in page", () => {
     expect(visit("/login").headers.get("location")).toBeNull();
   });
+
+  it("always lets people reach /session-ended, signed in or not", () => {
+    expect(visit("/session-ended").headers.get("location")).toBeNull();
+    expect(visit("/session-ended", token(3600)).headers.get("location")).toBeNull();
+  });
 });

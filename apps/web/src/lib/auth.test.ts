@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, login } from "./auth";
+import { ApiError, login, logout } from "./auth";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,5 +39,15 @@ describe("login", () => {
 
     expect(error.status).toBe(0);
     expect(error.message).toMatch(/can't reach citadel/i);
+  });
+
+});
+
+describe("logout", () => {
+  it("is happy with an empty 204 reply", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+
+    await expect(logout()).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({ method: "POST" }));
   });
 });
