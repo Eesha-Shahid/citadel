@@ -10,6 +10,7 @@ import { FormAlert } from "@/components/ui/form-alert";
 import { PasswordField } from "@/components/ui/password-field";
 import { TextField } from "@/components/ui/text-field";
 import { ApiError, login } from "@/lib/auth";
+import { safeNext } from "@/lib/redirect";
 
 type Field = "email" | "password";
 type Errors = Partial<Record<Field, string>>;
@@ -72,7 +73,8 @@ export function LoginForm() {
       }
       return explain(error);
     }
-    router.push("/");
+    // Back to where they were heading, if the guard sent them here.
+    router.push(safeNext(new URLSearchParams(window.location.search).get("next")));
     return null;
   }, null);
 

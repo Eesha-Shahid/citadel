@@ -92,4 +92,16 @@ describe("LoginForm", () => {
     expect(screen.getByText("Enter your password.")).toBeInTheDocument();
     expect(login).not.toHaveBeenCalled();
   });
+
+  it("goes back to the page you were trying to open", async () => {
+    window.history.pushState({}, "", "/login?next=%2Fdocuments");
+    vi.mocked(login).mockResolvedValue({ id: "u1", email: "eesha@acme.com", name: "Eesha" });
+    render(<LoginForm />);
+    fill("Email", "eesha@acme.com");
+    fill("Password", "correct-horse-1");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/documents"));
+    window.history.pushState({}, "", "/");
+  });
 });
