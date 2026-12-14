@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { Check, CircleAlert } from "lucide-react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 
 export type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & {
@@ -10,10 +10,23 @@ export type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & {
   labelExtra?: ReactNode;
   /** Something inside the field on the right, like a show-password button. */
   trailing?: ReactNode;
+  /** Shows a small green check when the value looks right. */
+  valid?: boolean;
 };
 
-export function TextField({ id, label, error, labelExtra, trailing, className = "", ...props }: TextFieldProps) {
+export function TextField({
+  id,
+  label,
+  error,
+  labelExtra,
+  trailing,
+  valid = false,
+  className = "",
+  ...props
+}: TextFieldProps) {
   const errorId = `${id}-error`;
+  const end =
+    trailing ?? (valid && !error ? <Check size={16} aria-label="Looks good" className="mr-2 text-mint" /> : null);
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between">
@@ -29,10 +42,14 @@ export function TextField({ id, label, error, labelExtra, trailing, className = 
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           className={`h-9 w-full rounded-lg border bg-white px-3 text-[14px] shadow-[0_1px_2px_rgba(28,27,34,.03)] outline-none transition placeholder:text-faint focus:border-violet focus:shadow-[0_0_0_3px_#F1EEFE] ${
-            error ? "border-coral focus:shadow-[0_0_0_3px_#FAF0F0]" : "border-line hover:border-line-strong"
-          } ${trailing ? "pr-10" : ""} ${className}`}
+            error
+              ? "border-coral focus:shadow-[0_0_0_3px_#FAF0F0]"
+              : valid
+                ? "border-[#D6E8E0]"
+                : "border-line hover:border-line-strong"
+          } ${end ? "pr-10" : ""} ${className}`}
         />
-        {trailing && <div className="absolute inset-y-0 right-1 flex items-center">{trailing}</div>}
+        {end && <div className="absolute inset-y-0 right-1 flex items-center">{end}</div>}
       </div>
       {error && (
         <p id={errorId} role="alert" className="mt-1.5 flex items-center gap-1 text-[12px] text-coral">
