@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Auth. Set a long random JWT_SECRET in production.
+    jwt_secret: str = "dev-only-secret-change-me-in-production-0123456789"
+    jwt_algorithm: str = "HS256"
+    access_token_minutes: int = 60 * 24
+    session_cookie_name: str = "citadel_session"
+    cookie_secure: bool = False  # True in production (HTTPS only)
+
 
 @lru_cache
 def get_settings() -> Settings:
