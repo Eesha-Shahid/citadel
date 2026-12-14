@@ -37,3 +37,70 @@ body {
 .num {
   font-variant-numeric: tabular-nums;
 }
+
+@utility shadow-float {
+  box-shadow:
+    0 1px 2px rgba(28, 27, 34, 0.04),
+    0 8px 24px rgba(28, 27, 34, 0.08);
+}
+
+/* Numbered source marks, like the [1] after a sentence */
+.cite {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 5px;
+  background: #f1eefe;
+  color: #5b45b8;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.cite.is-active {
+  background: #6e56cf;
+  color: #fff;
+}
+
+/* The highlighted words inside a source passage */
+mark.hl {
+  background: #f1eefe;
+  color: #1c1b22;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+}
+mark.hl.on {
+  background: #ddd6fb;
+}
+
+/* The soft grid and glow on the purple panel */
+.grid-tex::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 70% 60% at 60% 45%, #000 20%, transparent 75%);
+  pointer-events: none;
+}
+.grid-tex::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 65% 40%, rgba(255, 255, 255, 0.14), transparent 55%),
+    radial-gradient(circle at 10% 100%, rgba(40, 20, 120, 0.35), transparent 50%);
+  pointer-events: none;
+}
+.grid-tex > * {
+  position: relative;
+  z-index: 1;
+}
