@@ -18,8 +18,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Use the same database URL as the app.
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# Migrations run as the owner role. The app itself runs as a limited role.
+config.set_main_option("sqlalchemy.url", get_settings().database_admin_url)
 
 # Alembic compares this metadata with the database to autogenerate migrations.
 target_metadata = Base.metadata

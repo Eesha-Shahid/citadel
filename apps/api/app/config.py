@@ -10,7 +10,10 @@ class Settings(BaseSettings):
 
     app_name: str = "Citadel API"
     environment: str = "local"
-    database_url: str = "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel"
+    # The app connects as a limited role, so row-level security applies to it.
+    database_url: str = "postgresql+asyncpg://citadel_app:citadel_app@localhost:5433/citadel"
+    # Migrations connect as the owner role, which can create tables and policies.
+    database_admin_url: str = "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel"
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]
 
