@@ -7,11 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Membership, Organization, Role, User
 from app.schemas.auth import SignupRequest
-from app.security import hash_password
+from app.security import hash_password, verify_password
 
 
 class EmailAlreadyRegisteredError(Exception):
     pass
+
+
+# Used when the email doesn't exist, so a failed login takes the same time either way.
+_DUMMY_HASH = hash_password("not-a-real-password")
 
 
 def normalize_email(email: str) -> str:
@@ -47,4 +51,15 @@ async def signup(session: AsyncSession, data: SignupRequest) -> User:
         await session.rollback()
         raise EmailAlreadyRegisteredError from exc
 
+    return user
+
+
+async def authenticate(session: AsyncSession, email: str, password: str) -> User | None:
+    """Returns the user if the email and password match, otherwise None."""
+    user = await session.scalar(select(User).where(User.email == normalize_email(email)))
+    if user is None:
+        verify_password(password, _DUMMY_HASH)
+        return None
+    if not verify_password(password, user.password_hash):
+        return None
     return user

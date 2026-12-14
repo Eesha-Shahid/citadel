@@ -9,6 +9,11 @@ class SignupRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
 class UserOut(BaseModel):
     """What we send back about a user. Never includes the password hash."""
 
