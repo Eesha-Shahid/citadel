@@ -23,7 +23,7 @@ def set_session_cookie(response: Response, token: str) -> None:
 
 
 @router.post("/signup", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-async def signup(data: SignupRequest, session: SessionDep) -> UserOut:
+async def signup(data: SignupRequest, response: Response, session: SessionDep) -> UserOut:
     try:
         user = await auth_service.signup(session, data)
     except auth_service.EmailAlreadyRegisteredError:
@@ -31,6 +31,8 @@ async def signup(data: SignupRequest, session: SessionDep) -> UserOut:
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with this email already exists.",
         ) from None
+    # The account exists now, so sign them in straight away.
+    set_session_cookie(response, create_access_token(user.id))
     return UserOut.model_validate(user)
 
 
