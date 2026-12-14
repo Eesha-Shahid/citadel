@@ -5,7 +5,10 @@ from collections.abc import AsyncIterator
 # Tests use their own database so they never touch your dev data.
 # This must run before anything imports the app's settings.
 os.environ.setdefault(
-    "DATABASE_URL", "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel_test"
+    "DATABASE_URL", "postgresql+asyncpg://citadel_app:citadel_app@localhost:5433/citadel_test"
+)
+os.environ.setdefault(
+    "DATABASE_ADMIN_URL", "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel_test"
 )
 
 import asyncpg  # noqa: E402
@@ -14,8 +17,8 @@ from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy import make_url, text  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine  # noqa: E402
 
-from app.db import engine  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -41,7 +44,7 @@ async def _create_database_if_missing(url: str) -> None:
 @pytest.fixture(scope="session", autouse=True)
 def test_database() -> None:
     """Create the test database (if needed) and bring it up to the latest migration."""
-    asyncio.run(_create_database_if_missing(os.environ["DATABASE_URL"]))
+    asyncio.run(_create_database_if_missing(os.environ["DATABASE_ADMIN_URL"]))
     command.upgrade(Config("alembic.ini"), "head")
 
 
@@ -51,11 +54,19 @@ async def client() -> AsyncIterator[AsyncClient]:
         yield c
 
 
+@pytest.fixture(scope="session")
+async def admin_engine() -> AsyncIterator[AsyncEngine]:
+    """Connects as the owner role, which bypasses RLS. Only for setup and cleanup."""
+    engine = create_async_engine(os.environ["DATABASE_ADMIN_URL"])
+    yield engine
+    await engine.dispose()
+
+
 @pytest.fixture(autouse=True)
-async def clean_database() -> AsyncIterator[None]:
+async def clean_database(admin_engine: AsyncEngine) -> AsyncIterator[None]:
     """Empty every table after each test so tests don't affect each other."""
     yield
-    async with engine.begin() as conn:
+    async with admin_engine.begin() as conn:
         tables = ", ".join(f'"{t}"' for t in _app_tables())
         await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
