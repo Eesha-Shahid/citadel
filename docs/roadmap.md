@@ -5,7 +5,7 @@ Built one feature at a time. Each step ends with tests and a Medium post.
 | # | Feature | Status |
 |---|---|---|
 | 0 | Foundation: repo, Docker Compose, API and web skeletons, CI | ✅ Done |
-| 1 | Tenants and auth: orgs, users, roles, row-level security | ⏳ Next |
+| 1 | Tenants and auth: orgs, users, roles, row-level security | 🚧 Backend done, web pages next |
 | 2 | Document ingestion pipeline | |
 | 3 | Retrieval: vector + hybrid search, permissions | |
 | 4 | Answering with streamed citations | |

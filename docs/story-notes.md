@@ -39,3 +39,21 @@ Writing rules for the posts:
 - Even the timing had to match. If the email doesn't exist, I still check the password against a dummy hash, so both failures take about the same time.
 - Tests forge a token signature and send an expired token. Both must get 401.
 - Known limitation: logout deletes the cookie, but a copied token still works until it expires (24 hours). A blocklist or refresh tokens would fix it.
+
+## Tenants and auth: org context and roles
+
+- The org ID lives in the URL: `/orgs/{org_id}/documents`. Two tabs can work in two orgs without clashing.
+- Outsiders get 404, not 403. A 403 would confirm the org exists. GitHub does the same for private repos.
+- Roles are ranked: viewer < member < admin < owner. `require_role(Role.ADMIN)` means admin or higher. It's a function that builds a dependency.
+
+## Tenants and auth: row-level security
+
+- The big one. Postgres itself now refuses to show another org's rows, even to a query with no WHERE at all.
+- The gotcha: RLS is skipped for superusers and for the table's owner. My `citadel` user was both. So the app now connects as a limited role, `citadel_app`. Migrations still run as `citadel`.
+- The proof. I ran the RLS tests as the superuser. 4 out of 5 failed. With no org set it could read Acme's secret document. Acting as Acme, it also saw Globex's. It even let me write a row into another company's org. Same code, same policies. Only the database user changed.
+- `set_config(..., true)` only lasts one transaction. That's on purpose: connections are pooled, and a setting that outlived the transaction could leak into the next user's request. A session listener re-applies it after every commit.
+- Fail closed: with no org set, the value is NULL, which matches nothing. A bug gives you no data, not all data.
+- I kept the `WHERE org_id = ...` in my code anyway. RLS is the safety net, not an excuse to skip it. Two layers.
+- The app role can read and write data but can't create or drop tables. Least privilege.
+- Bug in review: my downgrade dropped the table first and then tried to remove its RLS policy. Undoing the migration crashed. Downgrade has to undo things in reverse order. CI now runs downgrade and upgrade on every push so it can't happen again.
+- Trade-off: users, orgs and memberships don't have RLS. Login has to find a user across all orgs. RLS protects tenant content, which is where the real data lives.
