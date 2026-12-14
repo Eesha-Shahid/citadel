@@ -22,9 +22,12 @@ export function TextField({
   trailing,
   valid = false,
   className = "",
+  "aria-describedby": describedBy,
   ...props
 }: TextFieldProps) {
   const errorId = `${id}-error`;
+  // Screen readers read these after the label: the error first, then any extra help.
+  const describedByIds = [error ? errorId : null, describedBy].filter(Boolean).join(" ") || undefined;
   const end =
     trailing ?? (valid && !error ? <Check size={16} aria-label="Looks good" className="mr-2 text-mint" /> : null);
   return (
@@ -40,7 +43,7 @@ export function TextField({
           id={id}
           {...props}
           aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={describedByIds}
           className={`h-9 w-full rounded-lg border bg-white px-3 text-[14px] shadow-[0_1px_2px_rgba(28,27,34,.03)] outline-none transition placeholder:text-faint focus:border-violet focus:shadow-[0_0_0_3px_#F1EEFE] ${
             error
               ? "border-coral focus:shadow-[0_0_0_3px_#FAF0F0]"
