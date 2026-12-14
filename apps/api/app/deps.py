@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_session
 from app.models import Membership, Organization, Role, User
+from app.rls import set_current_org
 from app.security import decode_access_token
 from app.services.orgs import get_membership
 
@@ -62,6 +63,8 @@ async def get_org_context(
         # 404, not 403: don't even confirm that an org you can't access exists.
         raise ORG_NOT_FOUND
     org = await session.get(Organization, org_id)
+    # From here on, Postgres only shows this org's rows in tenant tables.
+    await set_current_org(session, org_id)
     return OrgContext(user=user, org=org, role=membership.role)
 
 
