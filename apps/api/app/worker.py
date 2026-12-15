@@ -16,8 +16,13 @@ async def ping(ctx: dict) -> str:
     return "pong"
 
 
+async def ingest_document(ctx: dict, document_id: str, org_id: str) -> None:
+    """Read, chunk and embed one document. Built in the next step."""
+    print(f"ingest_document: not built yet (document {document_id})")
+
+
 class WorkerSettings:
-    functions = [ping]
+    functions = [ping, ingest_document]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     # A big PDF can take a while to read and embed.
     job_timeout = 10 * 60
