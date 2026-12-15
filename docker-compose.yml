@@ -47,6 +47,7 @@ services:
     volumes:
       - ./apps/api/app:/app/app
       - ./apps/api/tests:/app/tests
+      - ./apps/api/migrations:/app/migrations
       - uploads:/data/uploads
       - models:/data/models
     depends_on:
@@ -56,15 +57,16 @@ services:
         condition: service_healthy
 
   # Runs the slow work (reading files, chunking, embedding) off the web request.
-  # Restart it after changing job code:  docker compose restart worker
+  # Reloads by itself when code in app/ changes.
   worker:
     build: ./apps/api
-    command: uv run arq app.worker.WorkerSettings
+    command: uv run arq app.worker.WorkerSettings --watch app
     environment:
       DATABASE_URL: postgresql+asyncpg://citadel_app:citadel_app@db:5432/citadel
       REDIS_URL: redis://redis:6379/0
       UPLOAD_DIR: /data/uploads
       FASTEMBED_CACHE_PATH: /data/models
+      WATCHFILES_FORCE_POLLING: "true"
     volumes:
       - ./apps/api/app:/app/app
       - uploads:/data/uploads
