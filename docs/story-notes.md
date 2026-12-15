@@ -114,3 +114,14 @@ Writing rules for the posts:
 - I chose a free local embedding model, BAAI/bge-small-en-v1.5 through fastembed. No API key, no bill, 384 numbers per chunk, about 67 MB to download once. OpenAI would have cost well under a dollar for this whole feature, but free and offline felt right while learning. It sits behind a small interface, so it can be swapped later.
 - The model reads at most 512 tokens at a time, so chunks have to stay under that.
 - Plan change: I meant to use MinIO for file storage, then found MinIO stopped publishing Docker images in October 2025. `docker pull minio/minio` just fails now. So files go in a shared disk volume behind a small storage interface, and S3 comes when we deploy. Lesson: check a tool is still alive before you plan around it.
+
+## Document ingestion: documents and chunks
+
+- `documents` now knows about its file (name, type, size, a sha256 fingerprint, where it's stored) and where it is in the pipeline (`queued`, `processing`, `ready`, `failed`, plus an error message).
+- New `chunks` table: one passage per row, its page, its order in the document, and a `vector(384)` column for its meaning.
+- `chunks` carries its own `org_id`, even though the document already knows the org. Row-level security checks each row on its own, so every tenant table needs `org_id` right there.
+- A composite foreign key, `(document_id, org_id)` pointing at `documents (id, org_id)`, means a chunk's org must be its document's org. There's a test where even the owner role, which skips RLS, fails to attach an Acme chunk to a Globex document. A rule nobody has to remember.
+- `UNIQUE (org_id, sha256)` blocks the same file twice in one org, while two orgs can still upload the same file.
+- Status is text plus a CHECK constraint, not a Postgres enum. Enums are painful to change in later migrations.
+- Alembic autogenerate made four mistakes on this migration: it used pgvector without importing it, never created the `vector` extension, missed the CHECK constraint, and got the order wrong both ways. It built `chunks` before the unique constraint its foreign key needs, and its downgrade dropped that constraint before `chunks`. Same family as the downgrade bug in Feature 1. Autogenerate is a first draft, not the answer. It also knows nothing about RLS, so `chunks` would have shipped unprotected.
+- 7 new tests: default status, bad status rejected, duplicate file rejected in one org but fine across orgs, chunks hidden from other orgs, cross-org chunk blocked, deleting a document deletes its chunks. 36 tests in total.
