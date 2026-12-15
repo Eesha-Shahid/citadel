@@ -1,5 +1,6 @@
 import asyncio
 import os
+import tempfile
 from collections.abc import AsyncIterator
 
 # Tests use their own database so they never touch your dev data.
@@ -10,6 +11,8 @@ os.environ.setdefault(
 os.environ.setdefault(
     "DATABASE_ADMIN_URL", "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel_test"
 )
+# Uploaded files go to a throwaway folder, never your real uploads.
+os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="citadel-uploads-")
 
 import asyncpg  # noqa: E402
 import pytest  # noqa: E402
@@ -20,6 +23,17 @@ from sqlalchemy import make_url, text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.queue import get_queue  # noqa: E402
+
+
+class FakeQueue:
+    """Records jobs instead of sending them to Redis."""
+
+    def __init__(self) -> None:
+        self.jobs: list[tuple] = []
+
+    async def enqueue(self, job: str, *args) -> None:
+        self.jobs.append((job, *args))
 
 
 async def _create_database_if_missing(url: str) -> None:
@@ -49,9 +63,16 @@ def test_database() -> None:
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+def fake_queue() -> FakeQueue:
+    return FakeQueue()
+
+
+@pytest.fixture
+async def client(fake_queue: FakeQueue) -> AsyncIterator[AsyncClient]:
+    app.dependency_overrides[get_queue] = lambda: fake_queue
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture(scope="session")
