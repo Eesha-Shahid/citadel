@@ -27,6 +27,7 @@ Designed, but waiting for the feature that needs them. Each one comes back in it
 - End-to-end browser tests (Playwright) for sign-up, sign-in and sign-out
 - S3 file storage instead of the local uploads volume (with deployment)
 - Reading scanned PDFs (OCR)
+- Reprocess or delete a document (for stuck or changed files)
 
 ## Medium series: "Building Citadel"
 

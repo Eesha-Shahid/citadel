@@ -144,3 +144,18 @@ Writing rules for the posts:
 - Dependency injection: the endpoint asks for a `Storage` and a `JobQueue` through `Depends` instead of making them. Tests swap in a fake queue that just records jobs, so they need no Redis.
 - Docker held back `print()` output, so the worker's log line never showed. `PYTHONUNBUFFERED=1` fixed it.
 - 48 tests now.
+
+## Document ingestion: reading, chunking, embedding
+
+- Extraction keeps real page numbers so answers can cite "page 4". A blank cover page is skipped, but page 3 stays page 3. Word files have no pages (Word works them out when it draws), so a .docx is page 1. Tables are read too.
+- Scanned PDFs have no text inside, only pictures of text. We fail with a clear message instead of storing nothing. OCR is on the later list.
+- Chunks are cut at sentences, about 400 tokens each with a 60-token overlap, and never cross a page, so every chunk cites exactly one page. The model reads at most 512 tokens and silently ignores the rest.
+- The chunker takes a token-counting function instead of knowing the tokenizer. Tests pass "one word, one token". The worker passes the real one.
+- The truncation trap: fastembed's tokenizer cuts text at 512 tokens, so it would report 512 for a 900-token chunk. We count with an uncut copy.
+- The worker sets the org itself (no request, no cookie). A test sends a job claiming the wrong org and proves it can't touch the document. Fail-closed again.
+- Two kinds of failure. The file is the problem (scanned, damaged): fail now with a clear message, retrying won't help. Something else broke: let arq retry, and on the last try fail politely while the full error goes to the logs.
+- Retries must be safe. The job deletes the document's old chunks before saving new ones and skips documents already `ready`. Idempotent.
+- First real run: my test CV came out as "AI-NativeFullStackEngineer". Some PDFs have no space characters at all, and pdfplumber guesses spaces from the gaps between letters. Its default (3 points) glues tight text together. I compared settings on the real file, picked `x_tolerance_ratio=0.15` (tolerance scales with font size), and wrote a test with a hand-built PDF that has no spaces. Checked it fails without the fix.
+- The reload that didn't reload: arq's `--watch` restarts the worker loop but keeps the old code in memory, so my new worker kept running the stub. `watchfiles` restarts the whole process instead.
+- Results on real files: a 1-page CV became 4 chunks, 116 to 400 tokens, all under the limit. Embedding took about a second. The model downloads once (67 MB, about 20 seconds).
+- 69 tests now.
