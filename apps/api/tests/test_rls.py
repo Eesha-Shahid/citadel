@@ -26,6 +26,13 @@ async def add_document(admin_engine, org_id: uuid.UUID, title: str) -> None:
         )
 
 
+async def test_tests_never_run_on_the_dev_database():
+    async with SessionLocal() as session:
+        database = await session.scalar(text("SELECT current_database()"))
+
+    assert database.endswith("_test")
+
+
 async def test_app_role_cannot_bypass_rls():
     async with SessionLocal() as session:
         row = (

@@ -3,13 +3,28 @@ import os
 import tempfile
 from collections.abc import AsyncIterator
 
-# Tests use their own database so they never touch your dev data.
+from sqlalchemy.engine import make_url
+
+
+def _use_test_database(name: str, default: str) -> None:
+    """Point a database URL at a separate *_test database.
+
+    Inside Docker, DATABASE_URL already points at your dev database. Tests empty
+    every table, so they must never run there. Whatever URL is set, the tests use
+    the same server with "_test" added to the database name.
+    """
+    url = make_url(os.environ.get(name, default))
+    if not url.database.endswith("_test"):
+        url = url.set(database=f"{url.database}_test")
+    os.environ[name] = url.render_as_string(hide_password=False)
+
+
 # This must run before anything imports the app's settings.
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql+asyncpg://citadel_app:citadel_app@localhost:5433/citadel_test"
+_use_test_database(
+    "DATABASE_URL", "postgresql+asyncpg://citadel_app:citadel_app@localhost:5433/citadel"
 )
-os.environ.setdefault(
-    "DATABASE_ADMIN_URL", "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel_test"
+_use_test_database(
+    "DATABASE_ADMIN_URL", "postgresql+asyncpg://citadel:citadel@localhost:5433/citadel"
 )
 # Uploaded files go to a throwaway folder, never your real uploads.
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="citadel-uploads-")
@@ -19,7 +34,7 @@ import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy import make_url, text  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine  # noqa: E402
 
 from app.main import app  # noqa: E402
