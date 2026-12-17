@@ -1,7 +1,8 @@
 import "server-only";
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
 
 import type { User } from "./auth";
 
@@ -28,14 +29,21 @@ async function apiGet<T>(path: string): Promise<T> {
   });
 
   if (res.status === 401) redirect("/session-ended");
+  // The API says 404 for workspaces you're not in, so we don't reveal they exist.
+  if (res.status === 404) notFound();
   if (!res.ok) throw new Error(`GET ${path} failed with ${res.status}`);
   return (await res.json()) as T;
 }
 
-export function getMe(): Promise<User> {
-  return apiGet<User>("/auth/me");
-}
+export const getMe = cache((): Promise<User> => apiGet<User>("/auth/me"));
 
-export function getMyOrgs(): Promise<Org[]> {
-  return apiGet<Org[]>("/orgs");
+// cache() means: within one page load, ask the API once. The sidebar and the
+// page can both call getMyOrgs() without making two requests.
+export const getMyOrgs = cache((): Promise<Org[]> => apiGet<Org[]>("/orgs"));
+
+/** One of your workspaces, or the not-found page if you're not in it. */
+export async function getOrg(orgId: string): Promise<Org> {
+  const org = (await getMyOrgs()).find((o) => o.id === orgId);
+  if (!org) notFound();
+  return org;
 }
