@@ -89,3 +89,46 @@ async def test_org_setting_survives_a_commit(admin_engine):
         titles = (await session.scalars(text("SELECT title FROM documents"))).all()
 
     assert titles == ["Acme secret plan"]
+
+
+async def test_nothing_in_the_schema_can_skip_rls(admin_engine):
+    """Views and SECURITY DEFINER functions run with their owner's rights by default.
+
+    Our tables are owned by citadel, which skips RLS. So a plain view or a
+    SECURITY DEFINER function would show every org's rows. Views must be created
+    WITH (security_invoker = true). Materialized views can't do that at all.
+    Thanks to Raza Hussain for pointing this out.
+    """
+    async with admin_engine.connect() as conn:
+        unsafe = (
+            await conn.scalars(
+                text(
+                    """
+                    SELECT c.relname
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'public'
+                      AND (
+                        c.relkind = 'm'
+                        OR (
+                          c.relkind = 'v'
+                          AND coalesce(array_to_string(c.reloptions, ','), '')
+                              !~ 'security_invoker=(true|on|1)'
+                        )
+                      )
+                    UNION ALL
+                    SELECT p.proname
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname = 'public'
+                      AND p.prosecdef
+                      AND NOT EXISTS (  -- functions that come with extensions are fine
+                        SELECT 1 FROM pg_depend d
+                        WHERE d.objid = p.oid AND d.deptype = 'e'
+                      )
+                    """
+                )
+            )
+        ).all()
+
+    assert unsafe == []
