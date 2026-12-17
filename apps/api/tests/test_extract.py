@@ -44,6 +44,14 @@ def test_pdf_keeps_page_numbers():
     assert "Shipping is free" in pages[1].text
 
 
+def test_words_get_their_spaces_back_when_the_pdf_has_none():
+    data = make_pdf_without_spaces(["Refunds", "take", "fourteen", "days."])
+
+    pages = extract_pages(data, PDF)
+
+    assert pages[0].text == "Refunds take fourteen days."
+
+
 def test_empty_pages_are_skipped_but_numbers_stay_true():
     data = make_pdf("Cover page.", "", "The real content.")
 
@@ -86,3 +94,33 @@ def test_clean_text_fixes_common_pdf_mess():
     messy = "Items are refund-\nable   within\t\t14 days.\n\n\n\nShipping   is free."
 
     assert clean_text(messy) == "Items are refundable within 14 days.\n\nShipping is free."
+
+
+def make_pdf_without_spaces(words: list[str]) -> bytes:
+    """A PDF that separates words by nudging them apart, with no space characters.
+
+    Design tools often write PDFs like this. fpdf can't, so we build it by hand.
+    """
+    content = "BT /F1 10 Tf 72 700 Td [" + " -250 ".join(f"({w})" for w in words) + "] TJ ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
+        " /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        f"<< /Length {len(content)} >>\nstream\n{content}\nendstream",
+    ]
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = []
+    for number, obj in enumerate(objects, start=1):
+        offsets.append(out.tell())
+        out.write(f"{number} 0 obj\n{obj}\nendobj\n".encode())
+    xref = out.tell()
+    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        out.write(f"{offset:010d} 00000 n \n".encode())
+    out.write(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
+    )
+    return out.getvalue()

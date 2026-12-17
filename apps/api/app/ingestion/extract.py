@@ -41,7 +41,11 @@ def _pdf_pages(data: bytes) -> list[Page]:
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             return [
-                Page(number, page.extract_text() or "")
+                # Some PDFs (CVs, designed documents) have no space characters at all.
+                # pdfplumber guesses spaces from the gaps between letters, and its
+                # default treats small gaps as "same word": "FullStackEngineer".
+                # A tolerance that scales with font size puts the spaces back.
+                Page(number, page.extract_text(x_tolerance_ratio=0.15) or "")
                 for number, page in enumerate(pdf.pages, start=1)
             ]
     except Exception as exc:  # pdfplumber raises many kinds of errors for bad files
