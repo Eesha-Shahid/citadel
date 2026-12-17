@@ -125,3 +125,10 @@ Writing rules for the posts:
 - Status is text plus a CHECK constraint, not a Postgres enum. Enums are painful to change in later migrations.
 - Alembic autogenerate made four mistakes on this migration: it used pgvector without importing it, never created the `vector` extension, missed the CHECK constraint, and got the order wrong both ways. It built `chunks` before the unique constraint its foreign key needs, and its downgrade dropped that constraint before `chunks`. Same family as the downgrade bug in Feature 1. Autogenerate is a first draft, not the answer. It also knows nothing about RLS, so `chunks` would have shipped unprotected.
 - 7 new tests: default status, bad status rejected, duplicate file rejected in one org but fine across orgs, chunks hidden from other orgs, cross-org chunk blocked, deleting a document deletes its chunks. 36 tests in total.
+
+## A reader's comment: views skip RLS too
+
+- Raza Hussain commented on post #1: a Postgres view runs with its owner's rights by default. Our tables are owned by `citadel`, which skips RLS, so any plain view we ever create would show every org's rows. The fix is `CREATE VIEW ... WITH (security_invoker = true)`, added in Postgres 15. We're on 17.
+- Same trap for `SECURITY DEFINER` functions. Materialized views are worse: they can't use `security_invoker` at all.
+- We have none of these today. Instead of trusting ourselves to remember, a new test reads Postgres's own catalog and fails if anything in the schema could skip RLS. I checked it by adding a leaky view, a safe view and a sneaky function: it flagged exactly the leaky view and the function.
+- Lesson: publishing the post found a gap the tests didn't. Write in public.
