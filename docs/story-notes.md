@@ -159,3 +159,5 @@ Writing rules for the posts:
 - The reload that didn't reload: arq's `--watch` restarts the worker loop but keeps the old code in memory, so my new worker kept running the stub. `watchfiles` restarts the whole process instead.
 - Results on real files: a 1-page CV became 4 chunks, 116 to 400 tokens, all under the limit. Embedding took about a second. The model downloads once (67 MB, about 20 seconds).
 - 69 tests now.
+- The tests that ate my data: once I ran pytest inside Docker, my account kept vanishing and a document's chunks disappeared. `conftest.py` used `os.environ.setdefault`, which means "use the test database unless DATABASE_URL is already set". Inside the container it was set, to the dev database. So every test run wiped my dev data. Now the tests always add `_test` to the database name, and a new test fails if they ever run anywhere else. Lesson: `setdefault` is a polite suggestion, not a rule.
+- 70 tests now.
