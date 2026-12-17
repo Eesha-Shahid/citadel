@@ -132,3 +132,15 @@ Writing rules for the posts:
 - Same trap for `SECURITY DEFINER` functions. Materialized views are worse: they can't use `security_invoker` at all.
 - We have none of these today. Instead of trusting ourselves to remember, a new test reads Postgres's own catalog and fails if anything in the schema could skip RLS. I checked it by adding a leaky view, a safe view and a sneaky function: it flagged exactly the leaky view and the function.
 - Lesson: publishing the post found a gap the tests didn't. Write in public.
+
+## Document ingestion: the upload endpoint
+
+- Uploads are `multipart/form-data`, not JSON. `POST /orgs/{org_id}/documents` takes the file (and an optional title), checks it, fingerprints it, saves it, creates the row and drops a job on the queue. It answers 201 with status `queued`.
+- Never trust the filename or the browser's content type. We check the first bytes: PDFs start with `%PDF-`, .docx files are zips and start with `PK`. Text has to be valid UTF-8. A text file renamed to .pdf gets 415.
+- Size: read one byte past the limit, and if it arrives the file is too big (413). Honest caveat: the server has already received the whole upload by then. The real gate is a body-size limit on the proxy, in Feature 10.
+- Storage paths come from ids, never from the filename. A filename like `../../app/main.py` is path traversal. `LocalStorage` also refuses any key that escapes its folder.
+- Order matters: commit the row, then enqueue the job. The other way round, the worker could start before the row exists and find nothing.
+- Two uploads of the same file at once both pass the "already here?" check. One of them hits the unique constraint, and we turn that IntegrityError into the same 409. The database is the final judge.
+- Dependency injection: the endpoint asks for a `Storage` and a `JobQueue` through `Depends` instead of making them. Tests swap in a fake queue that just records jobs, so they need no Redis.
+- Docker held back `print()` output, so the worker's log line never showed. `PYTHONUNBUFFERED=1` fixed it.
+- 48 tests now.
