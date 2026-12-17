@@ -57,10 +57,11 @@ services:
         condition: service_healthy
 
   # Runs the slow work (reading files, chunking, embedding) off the web request.
-  # Reloads by itself when code in app/ changes.
+  # Restarts by itself when code in app/ changes. (arq's own --watch restarts
+  # the loop but keeps the old code loaded, so watchfiles restarts the process.)
   worker:
     build: ./apps/api
-    command: uv run arq app.worker.WorkerSettings --watch app
+    command: uv run watchfiles --filter python "arq app.worker.WorkerSettings" app
     environment:
       DATABASE_URL: postgresql+asyncpg://citadel_app:citadel_app@db:5432/citadel
       REDIS_URL: redis://redis:6379/0
