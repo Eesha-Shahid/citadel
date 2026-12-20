@@ -8,6 +8,13 @@ const API_URL = process.env.API_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // The dev tools button sat on top of the sidebar's avatar. Bottom right is free.
+  devIndicators: { position: "bottom-right" },
+  experimental: {
+    // Next.js only passes the first 10 MB of a request on to the API, then hangs up.
+    // Uploads can be 25 MB (max_upload_mb in the API), plus a little for the form around the file.
+    proxyClientMaxBodySize: "26mb",
+  },
   partialPrefetching: true,
   turbopack: {
     // This folder is the app. Without this, a stray lockfile higher up can make
