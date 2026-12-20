@@ -66,6 +66,7 @@ async def ingest_document(
                 for draft, vector in zip(drafts, vectors, strict=True)
             )
             document.status = DocumentStatus.READY
+            document.embedding_model = embedder.model
             document.page_count = pages[-1].number
             document.processed_at = datetime.now(UTC)
             await session.commit()

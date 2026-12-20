@@ -29,6 +29,8 @@ RETRYABLE_STATUS = {429, 502, 503, 504}
 
 
 class Embedder(Protocol):
+    model: str  # the model that makes the vectors, recorded on every document
+
     def count_tokens(self, text: str) -> int: ...
     def embed(self, texts: list[str]) -> list[list[float]]: ...
     def embed_query(self, text: str) -> list[float]: ...
@@ -58,6 +60,7 @@ class HttpEmbedder:
         base_url: str,
         tokenizer: Tokenizer,
         *,
+        model: str,
         batch_size: int = 32,
         timeout: float = 30.0,
         query_timeout: float = 5.0,
@@ -70,6 +73,7 @@ class HttpEmbedder:
         # instead of opening a new one for each request.
         self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self.tokenizer = tokenizer
+        self.model = model
         self.timeout = timeout
         self.query_timeout = query_timeout
         self.batch_size = batch_size
@@ -129,6 +133,7 @@ def make_embedder() -> HttpEmbedder:
     return HttpEmbedder(
         settings.embeddings_url,
         load_tokenizer(settings.embedding_model),
+        model=settings.embedding_model,
         batch_size=settings.embedding_batch_size,
         timeout=settings.embedding_timeout_seconds,
         query_timeout=settings.embedding_query_timeout_seconds,
