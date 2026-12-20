@@ -13,7 +13,7 @@ from arq import Retry
 from arq.connections import RedisSettings
 
 from app.config import get_settings
-from app.ingestion import pipeline
+from app.ingestion import pipeline, reembedding
 from app.ingestion.embedding import make_embedder
 from app.storage import get_storage
 
@@ -49,8 +49,21 @@ async def ingest_document(ctx: dict, document_id: str, org_id: str) -> None:
         raise Retry(defer=RETRY_DELAY_SECONDS * ctx["job_try"]) from exc
 
 
+async def reembed_document(ctx: dict, document_id: str, org_id: str) -> None:
+    try:
+        await reembedding.reembed_document(
+            uuid.UUID(document_id), uuid.UUID(org_id), embedder=ctx["embedder"]
+        )
+    except Exception as exc:
+        if ctx["job_try"] >= WorkerSettings.max_tries:
+            # Give up. Nothing is broken: the document keeps its old vectors,
+            # and running the command again picks it up.
+            raise
+        raise Retry(defer=RETRY_DELAY_SECONDS * ctx["job_try"]) from exc
+
+
 class WorkerSettings:
-    functions = [ping, ingest_document]
+    functions = [ping, ingest_document, reembed_document]
     on_startup = startup
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     # A big PDF can take a while to read and embed.
