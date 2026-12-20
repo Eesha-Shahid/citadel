@@ -60,7 +60,9 @@ class HttpEmbedder:
         *,
         batch_size: int = 32,
         timeout: float = 30.0,
+        query_timeout: float = 5.0,
         attempts: int = 3,
+        query_attempts: int = 2,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -68,8 +70,11 @@ class HttpEmbedder:
         # instead of opening a new one for each request.
         self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
         self.tokenizer = tokenizer
+        self.timeout = timeout
+        self.query_timeout = query_timeout
         self.batch_size = batch_size
         self.attempts = attempts
+        self.query_attempts = query_attempts
         self.sleep = sleep  # swapped out in tests, so they don't really wait
 
     def count_tokens(self, text: str) -> int:
@@ -79,21 +84,26 @@ class HttpEmbedder:
         # A 300-page PDF can have a thousand chunks. Send them in batches.
         vectors: list[list[float]] = []
         for start in range(0, len(texts), self.batch_size):
-            vectors.extend(self._embed(texts[start : start + self.batch_size]))
+            batch = texts[start : start + self.batch_size]
+            vectors.extend(self._embed(batch, attempts=self.attempts, timeout=self.timeout))
         return vectors
 
     def embed_query(self, text: str) -> list[float]:
-        return self._embed([QUERY_INSTRUCTION + text])[0]
+        # Someone is waiting for this one. Fail fast, so search can fall back to
+        # keywords in seconds instead of hanging for a minute and a half.
+        inputs = [QUERY_INSTRUCTION + text]
+        return self._embed(inputs, attempts=self.query_attempts, timeout=self.query_timeout)[0]
 
-    def _embed(self, inputs: list[str]) -> list[list[float]]:
+    def _embed(self, inputs: list[str], *, attempts: int, timeout: float) -> list[list[float]]:
         problem = "no attempts made"
-        for attempt in range(1, self.attempts + 1):
+        for attempt in range(1, attempts + 1):
             try:
                 response = self.client.post(
                     "/embed",
                     # truncate: a safety net. The chunker keeps chunks well under the
                     # model's 512-token limit, but a long question shouldn't crash search.
                     json={"inputs": inputs, "normalize": True, "truncate": True},
+                    timeout=timeout,
                 )
             except httpx.TransportError as exc:  # couldn't connect, timed out, dropped
                 problem = f"{type(exc).__name__}: {exc}"
@@ -104,7 +114,7 @@ class HttpEmbedder:
                 if response.status_code not in RETRYABLE_STATUS:
                     break  # retrying won't change the answer
 
-            if attempt < self.attempts:
+            if attempt < attempts:
                 # Wait a little longer each time (0.5s, then 1s), so a struggling
                 # service gets room to recover instead of a stampede.
                 delay = 0.5 * 2 ** (attempt - 1)
@@ -121,6 +131,7 @@ def make_embedder() -> HttpEmbedder:
         load_tokenizer(settings.embedding_model),
         batch_size=settings.embedding_batch_size,
         timeout=settings.embedding_timeout_seconds,
+        query_timeout=settings.embedding_query_timeout_seconds,
     )
 
 

@@ -1,17 +1,27 @@
 """Combining vector search and keyword search into one ranked list."""
 
 import asyncio
+import logging
 import uuid
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ingestion.embedding import Embedder
+from app.ingestion.embedding import Embedder, EmbeddingServiceError
 from app.retrieval.search import Filters, Hit, keyword_search, vector_search
+
+log = logging.getLogger(__name__)
 
 # The standard value from the paper that introduced RRF. It decides how much
 # being ranked 1st beats being ranked 10th. Bigger k flattens the difference.
 RRF_K = 60
+
+
+@dataclass(frozen=True)
+class SearchOutcome:
+    hits: list[Hit]
+    # True when only keyword search ran, because the embeddings service was down.
+    degraded: bool = False
 
 
 def reciprocal_rank_fusion(ranked: dict[str, list[Hit]], k: int = RRF_K) -> list[Hit]:
@@ -46,14 +56,29 @@ async def hybrid_search(
     embedder: Embedder,
     limit: int = 8,
     filters: Filters | None = None,
-) -> list[Hit]:
-    """Search by meaning and by words, then merge the two lists."""
+) -> SearchOutcome:
+    """Search by meaning and by words, then merge the two lists.
+
+    If the embeddings service is down, search by words alone and say so,
+    instead of failing. Worse results beat no results.
+    """
     # Ask each search for more than we need. A chunk ranked 15th by meaning but
     # 2nd by words can still win once the lists are merged.
     candidates = max(limit * 4, 20)
-    # Embedding is CPU work that blocks, so it runs in a thread.
-    query_embedding = await asyncio.to_thread(embedder.embed_query, query)
+    ranked: dict[str, list[Hit]] = {}
+    degraded = False
 
-    by_meaning = await vector_search(session, org_id, query_embedding, candidates, filters)
-    by_words = await keyword_search(session, org_id, query, candidates, filters)
-    return reciprocal_rank_fusion({"meaning": by_meaning, "words": by_words})[:limit]
+    try:
+        # The HTTP call blocks, so it runs in a thread.
+        query_embedding = await asyncio.to_thread(embedder.embed_query, query)
+    except EmbeddingServiceError:
+        # Only this error. A bug anywhere else should still fail loudly.
+        log.warning("Embeddings service unavailable. Searching by words only.", exc_info=True)
+        degraded = True
+    else:
+        ranked["meaning"] = await vector_search(
+            session, org_id, query_embedding, candidates, filters
+        )
+
+    ranked["words"] = await keyword_search(session, org_id, query, candidates, filters)
+    return SearchOutcome(reciprocal_rank_fusion(ranked)[:limit], degraded)

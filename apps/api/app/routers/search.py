@@ -26,9 +26,10 @@ async def search(
         content_types=body.content_types,
         added_after=body.added_after,
     )
-    hits = await hybrid_search(session, ctx.org.id, body.query, embedder, body.limit, filters)
+    outcome = await hybrid_search(session, ctx.org.id, body.query, embedder, body.limit, filters)
     return SearchResponse(
         query=body.query,
+        degraded=outcome.degraded,
         results=[
             SearchResult(
                 chunk_id=hit.chunk_id,
@@ -39,6 +40,6 @@ async def search(
                 score=hit.score,
                 matched_by=list(hit.via),
             )
-            for hit in hits
+            for hit in outcome.hits
         ],
     )

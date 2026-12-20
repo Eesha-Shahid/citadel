@@ -28,4 +28,7 @@ class SearchResult(BaseModel):
 
 class SearchResponse(BaseModel):
     query: str
+    # True when results come from keyword search alone, because the embeddings
+    # service is down. The app can tell people results may be less complete.
+    degraded: bool = False
     results: list[SearchResult]
