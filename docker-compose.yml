@@ -96,14 +96,19 @@ services:
       - embedding-models:/data  # the model's weights, downloaded once
     healthcheck:
       # The image has no curl, so ask /health with bash's built-in networking.
+      # The image has no curl, so this uses bash's built-in /dev/tcp. It must say
+      # bash: CMD-SHELL runs /bin/sh, which is dash here and has no /dev/tcp.
       test:
-        - CMD-SHELL
+        - CMD
+        - bash
+        - -c
         - "exec 3<>/dev/tcp/127.0.0.1/80 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
       interval: 5s
       timeout: 3s
       retries: 10
-      # The very first start downloads the model, which can take a while.
-      start_period: 180s
+      # The very first start downloads the model, which can take several minutes
+      # on a slow connection. Once it answers, it counts as healthy right away.
+      start_period: 600s
 
 volumes:
   pgdata:
