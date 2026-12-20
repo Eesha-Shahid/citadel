@@ -28,6 +28,9 @@ class FakeEmbedder:
             raise RuntimeError("the model fell over")
         return [[0.1] * DIM for _ in texts]
 
+    def embed_query(self, text: str) -> list[float]:
+        return [0.1] * DIM
+
 
 async def add_uploaded_pdf(admin_engine, org_id: uuid.UUID, data: bytes) -> uuid.UUID:
     """What the upload endpoint leaves behind: a queued row and a saved file."""
