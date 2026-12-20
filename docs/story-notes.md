@@ -218,3 +218,21 @@ Writing rules for the posts:
 - `tokenizers` released 1.0 while I was building this and removed methods I use. Pinned to `<1`.
 - The health check bug: TEI's image has no curl, so the check used bash's `/dev/tcp`. Docker's `CMD-SHELL` runs `/bin/sh`, which in that image is dash, and dash has no `/dev/tcp`. The check failed every time, even with the model running. I had tested it in bash. Lesson: test a health check in the shell the container uses.
 - A one-word slip broke the worker: replacing "the embedder lines" also removed the line that set up storage. No test starts the real worker, so only a real upload would have caught it.
+
+## Retrieval: when the embeddings service is down
+
+- Search falls back to keyword search alone and says `"degraded": true`. Worse results beat an error page. Only `EmbeddingServiceError` triggers it, so a real bug still fails loudly.
+- Questions get a smaller budget than ingestion: 5 seconds and 2 attempts, against 30 seconds and 3. Falling back is pointless if it takes a minute and a half to decide.
+- I stopped the container and searched. Answer in a couple of seconds, every result matched by words. The log showed the reason: `Name or service not known`, because a stopped container drops out of Docker's DNS.
+- Keyword-only results showed the cost of matching any word. "Which projects used .NET?" found the two .NET chunks first, then six chunks that only matched "projects" or "used".
+- The bug this found: the pipeline said `raise  # arq will try again`. I read arq's source and ran a tiny demo against Redis. An ordinary error runs once. Only `Retry` runs again. So since Feature 2, any brief failure left a document saying "Reading" forever. The worker now turns errors into `Retry` with a growing delay (15s, then 30s). On the last try the pipeline marks it failed.
+- Tested for real: stopped the model, uploaded a file, watched the worker try three times and then show Needs attention.
+
+## Retrieval: Try again
+
+- The failed document said "Try uploading it again". That was a dead end: the same file is already there, and duplicates are refused.
+- Now there's a Try again button and `POST /documents/{id}/retry`. Failures are often temporary now, so the fix is to read the same document again, not to make a copy.
+- The check and the change happen in one `UPDATE ... WHERE status = 'failed'`. Two clicks at the same moment can't both queue a job, because only one update can match the row.
+- Uploading a failed file again now says to use Try again instead.
+- Found while testing: if Redis is down during an upload, the document is saved but its job is lost, so it says Reading forever. The fix is an outbox table. It's on the later list.
+

@@ -27,7 +27,8 @@ Designed, but waiting for the feature that needs them. Each one comes back in it
 - End-to-end browser tests (Playwright) for sign-up, sign-in and sign-out
 - S3 file storage instead of the local uploads volume (with deployment)
 - Reading scanned PDFs (OCR)
-- Reprocess or delete a document (for stuck or changed files)
+- Delete a document (failed ones can already be tried again)
+- Queue jobs reliably when Redis is down during an upload (an "outbox" table). Today the upload is saved but its job is lost, so it says Reading forever
 - A size limit in front of the app (Next.js hangs up on uploads over 26 MB with a plain 500, before the API can say "too big")
 - A workspace switcher in the sidebar, and creating a workspace from the app
 - Push status updates to the browser (server-sent events) if polling ever gets heavy
