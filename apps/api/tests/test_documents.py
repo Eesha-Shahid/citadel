@@ -132,3 +132,13 @@ async def test_storage_keys_cannot_escape_the_folder(tmp_path):
 
     with pytest.raises(ValueError):
         await storage.save("../outside.txt", b"nope")
+
+
+async def test_newest_documents_come_first(client):
+    org = await make_user(client, "eesha@example.com")
+    await upload(client, org["id"], name="Older.txt", data=b"older")
+    await upload(client, org["id"], name="Newer.txt", data=b"newer")
+
+    docs = (await client.get(f"/orgs/{org['id']}/documents")).json()
+
+    assert [d["title"] for d in docs] == ["Newer", "Older"]

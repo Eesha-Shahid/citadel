@@ -110,6 +110,8 @@ async def upload_document(
 async def list_documents(session: AsyncSession, ctx: OrgContext) -> list[Document]:
     # The WHERE is still here on purpose. RLS is the safety net, not an excuse to skip it.
     result = await session.scalars(
-        select(Document).where(Document.org_id == ctx.org.id).order_by(Document.created_at)
+        select(Document)
+        .where(Document.org_id == ctx.org.id)
+        .order_by(Document.created_at.desc())
     )
     return list(result)
