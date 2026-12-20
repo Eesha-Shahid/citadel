@@ -170,3 +170,13 @@ Writing rules for the posts:
 - Four API statuses, three that people care about: Ready, Reading (queued and processing look the same from outside) and Needs attention. One function, `statusGroup`, does the mapping so tabs, counts and badges can't disagree.
 - A workspace you're not in shows "not found", never "forbidden". Same rule as the API.
 - The bug that typechecked: my workspace rows showed up empty. `import { ChevronRight, Link } from "lucide-react"`. Lucide has a chain-link icon called `Link`, and auto-import grabbed it instead of Next's `Link`. An icon ignores its children, so the names vanished. TypeScript and lint were happy because an SVG accepts `href` too. The clue was React's hydration error: an `<svg>` where the server sent a `<span>`.
+
+## Documents in the app: uploading and live status
+
+- "Add documents" opens a slide-over panel. It's open when the URL has `?upload=1`, so any link can open it and Back closes it.
+- The browser checks type and size before uploading, so a 40 MB file fails at once instead of after a minute. The API checks again, because anyone can skip the browser. Browser checks are for speed; server checks are the real protection.
+- Progress bars need `XMLHttpRequest`. `fetch()` can't report how much of an upload has been sent.
+- Some errors get a retry button and some don't. "Already in this workspace" will fail the same way forever. "Couldn't reach Citadel" might work next time.
+- The 10 MB surprise: a 20 MB upload failed with "Something went wrong". The Next.js log said it only passes the first 10 MB of a request on to the API, then hangs up. One line in `next.config.ts` (`proxyClientMaxBodySize`) fixed it. Uploads go browser, then Next.js, then the API, and every hop has its own limits.
+- Live status is plain polling: while anything says Reading, the page asks the server for fresh data every 3 seconds. It stops when nothing is Reading and pauses in hidden tabs. I watched it in a real browser: Reading turned into Ready within 5 seconds, no skeleton flashes, and zero requests once everything was done. Server-sent events or WebSockets would be fancier, but they're not worth it for a few documents.
+- Feature 2 done. 71 API tests, 76 web tests.
