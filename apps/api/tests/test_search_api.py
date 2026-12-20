@@ -113,17 +113,17 @@ async def test_signed_out_people_cannot_search(client, embedder):
     assert response.status_code == 401
 
 
-async def test_the_model_loads_only_once(monkeypatch):
+async def test_the_embedder_is_created_only_once(monkeypatch):
     loads = []
 
     class SlowModel:
         def __init__(self):
             loads.append(1)
 
-    monkeypatch.setattr(embedding, "FastEmbedder", SlowModel)
+    monkeypatch.setattr(embedding, "make_embedder", SlowModel)
     monkeypatch.setattr(embedding, "_embedder", None)
 
-    # Five searches arrive at the same moment, before the model has loaded.
+    # Five searches arrive at the same moment, before the embedder exists.
     models = await asyncio.gather(*(get_embedder() for _ in range(5)))
 
     assert len(loads) == 1
