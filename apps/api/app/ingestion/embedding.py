@@ -1,5 +1,6 @@
 """Turns text into vectors with a free local model (no API key, no bill)."""
 
+import asyncio
 from typing import Protocol
 
 from fastembed import TextEmbedding
@@ -38,3 +39,19 @@ class FastEmbedder:
         # was trained with a short instruction in front of questions, and
         # query_embed adds it, so questions land near the passages that answer them.
         return next(iter(self.model.query_embed(text))).tolist()
+
+
+# The API loads the model the first time someone searches, then keeps it.
+# Loading takes a couple of seconds and about 300 MB of memory, so once is plenty.
+_embedder: FastEmbedder | None = None
+_loading = asyncio.Lock()
+
+
+async def get_embedder() -> Embedder:
+    global _embedder
+    if _embedder is None:
+        # Two searches arriving at once would otherwise both load the model.
+        async with _loading:
+            if _embedder is None:
+                _embedder = await asyncio.to_thread(FastEmbedder)
+    return _embedder
