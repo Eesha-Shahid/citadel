@@ -20,6 +20,7 @@ from app.storage import get_storage
 async def startup(ctx: dict) -> None:
     # One client for every job. The first start downloads the tokenizer (under 1 MB).
     ctx["embedder"] = await asyncio.to_thread(make_embedder)
+    ctx["storage"] = get_storage()
 
 
 async def ping(ctx: dict) -> str:
