@@ -80,3 +80,26 @@ export function formatAdded(iso: string, now: Date = new Date()): string {
     year: then.getFullYear() === now.getFullYear() ? undefined : "numeric",
   });
 }
+
+/**
+ * Asks Citadel to read a failed document again, through Next.js (/api/...).
+ * Returns null when it worked, or a message that is safe to show people.
+ */
+export async function retryDocument(orgId: string, documentId: string): Promise<string | null> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/orgs/${orgId}/documents/${documentId}/retry`, { method: "POST" });
+  } catch {
+    // fetch only throws when the request never reached a server.
+    return "Couldn't reach Citadel. Check your connection.";
+  }
+  if (res.ok) return null;
+  if (res.status === 401) return "Your session ended. Sign in again.";
+  try {
+    const body = await res.json();
+    if (typeof body.detail === "string") return body.detail;
+  } catch {
+    // Not JSON. Fall through to the friendly default.
+  }
+  return "Something went wrong on our side. Please try again.";
+}

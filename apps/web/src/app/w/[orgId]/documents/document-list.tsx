@@ -1,7 +1,8 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
+import { CircleCheck, LoaderCircle, Plus, RotateCw, TriangleAlert } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { buttonClass } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import {
   fileKind,
   formatAdded,
   metaLine,
+  retryDocument,
   type StatusGroup,
   statusGroup,
 } from "@/lib/documents";
@@ -25,7 +27,16 @@ const FILTERS: { id: Filter; label: string; dot?: string }[] = [
   { id: "attention", label: "Needs attention", dot: "bg-coral" },
 ];
 
-export function DocumentList({ documents }: { documents: Document[] }) {
+export function DocumentList({
+  orgId,
+  documents,
+  canRetry,
+}: {
+  orgId: string;
+  documents: Document[];
+  /** Viewers can look but not change anything, so they don't get "Try again". */
+  canRetry: boolean;
+}) {
   const [filter, setFilter] = useState<Filter>("all");
   const counts = { all: documents.length, ...countByGroup(documents) };
   const shown = filter === "all" ? documents : documents.filter((d) => statusGroup(d) === filter);
@@ -69,7 +80,7 @@ export function DocumentList({ documents }: { documents: Document[] }) {
         ) : (
           <ul className="divide-y divide-line">
             {shown.map((doc) => (
-              <Row key={doc.id} doc={doc} />
+              <Row key={doc.id} doc={doc} orgId={orgId} canRetry={canRetry} />
             ))}
           </ul>
         )}
@@ -82,7 +93,7 @@ export function DocumentList({ documents }: { documents: Document[] }) {
   );
 }
 
-function Row({ doc }: { doc: Document }) {
+function Row({ doc, orgId, canRetry }: { doc: Document; orgId: string; canRetry: boolean }) {
   const group = statusGroup(doc);
   return (
     <li className="px-4 py-3.5 md:grid md:grid-cols-[minmax(0,1fr)_180px_120px] md:items-center md:px-5">
@@ -91,7 +102,10 @@ function Row({ doc }: { doc: Document }) {
         <div className="min-w-0">
           <p className="truncate text-[14px] font-medium">{doc.title}</p>
           {group === "attention" && doc.error ? (
-            <p className="text-[13px] text-coral">{doc.error}</p>
+            <>
+              <p className="text-[13px] text-coral">{doc.error}</p>
+              {canRetry && <TryAgain orgId={orgId} documentId={doc.id} />}
+            </>
           ) : (
             <p className="text-[13px] text-muted">{metaLine(doc)}</p>
           )}
@@ -106,6 +120,55 @@ function Row({ doc }: { doc: Document }) {
         </span>
       </div>
     </li>
+  );
+}
+
+/**
+ * Reads a failed document again. Failures are often temporary (a service was
+ * down for a minute), and uploading the same file again would be refused as a
+ * duplicate, so this is the way out.
+ */
+function TryAgain({ orgId, documentId }: { orgId: string; documentId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function tryAgain() {
+    setBusy(true);
+    setProblem(null);
+    const error = await retryDocument(orgId, documentId);
+    if (error) {
+      setProblem(error);
+      setBusy(false);
+      return;
+    }
+    // The list comes back with this document as Reading, and polling takes over.
+    // Stay busy until then, so a second click can't queue it twice.
+    router.refresh();
+  }
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <button
+        type="button"
+        onClick={tryAgain}
+        disabled={busy}
+        aria-busy={busy || undefined}
+        className="-mx-1 inline-flex h-7 items-center gap-1.5 rounded-md px-1 text-[13px] font-medium text-violet hover:text-violet-deep hover:underline focus-visible:outline-2 focus-visible:outline-violet disabled:cursor-default disabled:no-underline disabled:opacity-60"
+      >
+        <RotateCw
+          size={13}
+          className={busy ? "animate-spin motion-reduce:animate-none" : undefined}
+          aria-hidden="true"
+        />
+        {busy ? "Trying again" : "Try again"}
+      </button>
+      {problem && (
+        <p role="alert" className="text-[13px] text-coral">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }
 

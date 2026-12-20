@@ -58,7 +58,11 @@ async function Documents({
           </Link>
         </div>
 
-        <DocumentList documents={documents} />
+        <DocumentList
+          orgId={orgId}
+          documents={documents}
+          canRetry={org.role !== "viewer"}
+        />
         <UploadPanel orgId={orgId} orgName={org.name} />
       </main>
     </>
