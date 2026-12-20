@@ -14,6 +14,7 @@ import {
   type StatusGroup,
   statusGroup,
 } from "@/lib/documents";
+import { useRefreshWhile } from "@/lib/use-refresh-while";
 
 type Filter = "all" | StatusGroup;
 
@@ -28,6 +29,10 @@ export function DocumentList({ documents }: { documents: Document[] }) {
   const [filter, setFilter] = useState<Filter>("all");
   const counts = { all: documents.length, ...countByGroup(documents) };
   const shown = filter === "all" ? documents : documents.filter((d) => statusGroup(d) === filter);
+
+  // Keep checking while anything is still being read, so "Reading" turns into
+  // "Ready" (or "Needs attention") without a reload.
+  useRefreshWhile(counts.reading > 0);
 
   return (
     <>
