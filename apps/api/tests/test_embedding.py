@@ -24,10 +24,12 @@ class FakeService:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.requests: list[dict] = []
+        self.timeouts: list[float] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.requests.append(body)
+        self.timeouts.append(request.extensions["timeout"]["read"])
         reply = self.replies.pop(0) if self.replies else 200
         if isinstance(reply, Exception):
             raise reply
@@ -124,3 +126,23 @@ def test_tokens_are_counted_locally_without_the_network():
 
     assert client.count_tokens("refunds take fourteen days") == 4
     assert service.requests == []
+
+
+def test_questions_get_a_shorter_budget_than_ingestion():
+    service = FakeService()
+    client, _ = embedder(service, timeout=30.0, query_timeout=5.0)
+
+    client.embed(["a passage"])
+    client.embed_query("a question")
+
+    assert service.timeouts == [30.0, 5.0]
+
+
+def test_questions_give_up_sooner_so_search_can_fall_back():
+    service = FakeService(503, 503, 200)
+    client, waits = embedder(service)
+
+    with pytest.raises(EmbeddingServiceError):
+        client.embed_query("a question")
+    assert len(service.requests) == 2  # ingestion would have tried a third time
+    assert waits == [0.5]

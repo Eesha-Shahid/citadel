@@ -3,9 +3,11 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import text
 
 from app.db import SessionLocal
+from app.ingestion.embedding import EmbeddingServiceError
 from app.retrieval.hybrid import hybrid_search, reciprocal_rank_fusion
 from app.retrieval.search import Filters, Hit, vector_search
 from app.rls import set_current_org
@@ -61,7 +63,42 @@ class QuestionEmbedder:
 async def hybrid_as(org_id, query, vector, **kwargs):
     async with SessionLocal() as session:
         await set_current_org(session, org_id)
-        return await hybrid_search(session, org_id, query, QuestionEmbedder(vector), **kwargs)
+        outcome = await hybrid_search(session, org_id, query, QuestionEmbedder(vector), **kwargs)
+        assert not outcome.degraded
+        return outcome.hits
+
+
+class DownEmbedder:
+    """Plays an embeddings service that is down."""
+
+    def embed_query(self, text: str) -> list[float]:
+        raise EmbeddingServiceError("Embeddings service failed: ConnectError")
+
+
+async def test_search_falls_back_to_words_when_embeddings_are_down(admin_engine):
+    acme = await create_org(admin_engine, "acme")
+    await handbook(admin_engine, acme)
+
+    async with SessionLocal() as session:
+        await set_current_org(session, acme)
+        outcome = await hybrid_search(session, acme, "how long do refunds take", DownEmbedder())
+
+    assert outcome.degraded
+    assert [hit.text for hit in outcome.hits] == ["Refunds take fourteen days."]
+    assert outcome.hits[0].via == ("words",)
+
+
+async def test_other_errors_are_not_hidden(admin_engine):
+    acme = await create_org(admin_engine, "acme")
+
+    class BuggyEmbedder:
+        def embed_query(self, text: str) -> list[float]:
+            raise ValueError("a bug, not an outage")
+
+    async with SessionLocal() as session:
+        await set_current_org(session, acme)
+        with pytest.raises(ValueError):
+            await hybrid_search(session, acme, "refunds", BuggyEmbedder())
 
 
 async def test_hybrid_finds_what_either_search_finds(admin_engine):

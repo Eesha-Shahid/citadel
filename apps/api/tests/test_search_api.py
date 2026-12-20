@@ -6,7 +6,7 @@ from app.ingestion import embedding
 from app.ingestion.embedding import get_embedder
 from app.main import app
 from tests.test_documents import make_user
-from tests.test_hybrid import QuestionEmbedder, add_typed_doc
+from tests.test_hybrid import DownEmbedder, QuestionEmbedder, add_typed_doc
 from tests.test_search import REFUNDS, SECURITY, SHIPPING, add_chunk
 
 
@@ -111,6 +111,23 @@ async def test_signed_out_people_cannot_search(client, embedder):
     response = await search(client, org["id"], query="refunds")
 
     assert response.status_code == 401
+
+
+async def test_search_still_answers_when_embeddings_are_down(client, admin_engine):
+    org = await make_user(client, "eesha@example.com")
+    await handbook_in(admin_engine, org["id"])
+    app.dependency_overrides[get_embedder] = DownEmbedder
+
+    try:
+        response = await search(client, org["id"], query="How long do refunds take?")
+    finally:
+        app.dependency_overrides.pop(get_embedder, None)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["degraded"] is True
+    assert body["results"][0]["text"] == "Refunds take fourteen days."
+    assert body["results"][0]["matched_by"] == ["words"]
 
 
 async def test_the_embedder_is_created_only_once(monkeypatch):
