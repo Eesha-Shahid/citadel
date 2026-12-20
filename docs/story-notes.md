@@ -105,3 +105,78 @@ Writing rules for the posts:
 
 - Password reset, Google and Microsoft sign-in, and SSO are designed but not built. They're on the roadmap under "Later".
 - The strength meter only guides. The API still accepts any 8-character password, including common ones. Checking that on the server is on the list too.
+
+## Document ingestion: the plan
+
+- Ingestion turns an uploaded file into searchable pieces: save the file, pull out the text with page numbers, split it into overlapping chunks, turn each chunk into a vector, store it all. Only then can RAG search it.
+- The slow part runs in a background worker (arq on the Redis we already had), so an upload returns straight away. The document moves through `queued`, `processing`, then `ready` or `failed`.
+- The worker has no web request and no cookie. It has to tell Postgres which org it's working for, or row-level security shows it nothing. The fail-closed rule from Feature 1 protects the worker too.
+- I chose a free local embedding model, BAAI/bge-small-en-v1.5 through fastembed. No API key, no bill, 384 numbers per chunk, about 67 MB to download once. OpenAI would have cost well under a dollar for this whole feature, but free and offline felt right while learning. It sits behind a small interface, so it can be swapped later.
+- The model reads at most 512 tokens at a time, so chunks have to stay under that.
+- Plan change: I meant to use MinIO for file storage, then found MinIO stopped publishing Docker images in October 2025. `docker pull minio/minio` just fails now. So files go in a shared disk volume behind a small storage interface, and S3 comes when we deploy. Lesson: check a tool is still alive before you plan around it.
+
+## Document ingestion: documents and chunks
+
+- `documents` now knows about its file (name, type, size, a sha256 fingerprint, where it's stored) and where it is in the pipeline (`queued`, `processing`, `ready`, `failed`, plus an error message).
+- New `chunks` table: one passage per row, its page, its order in the document, and a `vector(384)` column for its meaning.
+- `chunks` carries its own `org_id`, even though the document already knows the org. Row-level security checks each row on its own, so every tenant table needs `org_id` right there.
+- A composite foreign key, `(document_id, org_id)` pointing at `documents (id, org_id)`, means a chunk's org must be its document's org. There's a test where even the owner role, which skips RLS, fails to attach an Acme chunk to a Globex document. A rule nobody has to remember.
+- `UNIQUE (org_id, sha256)` blocks the same file twice in one org, while two orgs can still upload the same file.
+- Status is text plus a CHECK constraint, not a Postgres enum. Enums are painful to change in later migrations.
+- Alembic autogenerate made four mistakes on this migration: it used pgvector without importing it, never created the `vector` extension, missed the CHECK constraint, and got the order wrong both ways. It built `chunks` before the unique constraint its foreign key needs, and its downgrade dropped that constraint before `chunks`. Same family as the downgrade bug in Feature 1. Autogenerate is a first draft, not the answer. It also knows nothing about RLS, so `chunks` would have shipped unprotected.
+- 7 new tests: default status, bad status rejected, duplicate file rejected in one org but fine across orgs, chunks hidden from other orgs, cross-org chunk blocked, deleting a document deletes its chunks. 36 tests in total.
+
+## A reader's comment: views skip RLS too
+
+- Raza Hussain commented on post #1: a Postgres view runs with its owner's rights by default. Our tables are owned by `citadel`, which skips RLS, so any plain view we ever create would show every org's rows. The fix is `CREATE VIEW ... WITH (security_invoker = true)`, added in Postgres 15. We're on 17.
+- Same trap for `SECURITY DEFINER` functions. Materialized views are worse: they can't use `security_invoker` at all.
+- We have none of these today. Instead of trusting ourselves to remember, a new test reads Postgres's own catalog and fails if anything in the schema could skip RLS. I checked it by adding a leaky view, a safe view and a sneaky function: it flagged exactly the leaky view and the function.
+- Lesson: publishing the post found a gap the tests didn't. Write in public.
+
+## Document ingestion: the upload endpoint
+
+- Uploads are `multipart/form-data`, not JSON. `POST /orgs/{org_id}/documents` takes the file (and an optional title), checks it, fingerprints it, saves it, creates the row and drops a job on the queue. It answers 201 with status `queued`.
+- Never trust the filename or the browser's content type. We check the first bytes: PDFs start with `%PDF-`, .docx files are zips and start with `PK`. Text has to be valid UTF-8. A text file renamed to .pdf gets 415.
+- Size: read one byte past the limit, and if it arrives the file is too big (413). Honest caveat: the server has already received the whole upload by then. The real gate is a body-size limit on the proxy, in Feature 10.
+- Storage paths come from ids, never from the filename. A filename like `../../app/main.py` is path traversal. `LocalStorage` also refuses any key that escapes its folder.
+- Order matters: commit the row, then enqueue the job. The other way round, the worker could start before the row exists and find nothing.
+- Two uploads of the same file at once both pass the "already here?" check. One of them hits the unique constraint, and we turn that IntegrityError into the same 409. The database is the final judge.
+- Dependency injection: the endpoint asks for a `Storage` and a `JobQueue` through `Depends` instead of making them. Tests swap in a fake queue that just records jobs, so they need no Redis.
+- Docker held back `print()` output, so the worker's log line never showed. `PYTHONUNBUFFERED=1` fixed it.
+- 48 tests now.
+
+## Document ingestion: reading, chunking, embedding
+
+- Extraction keeps real page numbers so answers can cite "page 4". A blank cover page is skipped, but page 3 stays page 3. Word files have no pages (Word works them out when it draws), so a .docx is page 1. Tables are read too.
+- Scanned PDFs have no text inside, only pictures of text. We fail with a clear message instead of storing nothing. OCR is on the later list.
+- Chunks are cut at sentences, about 400 tokens each with a 60-token overlap, and never cross a page, so every chunk cites exactly one page. The model reads at most 512 tokens and silently ignores the rest.
+- The chunker takes a token-counting function instead of knowing the tokenizer. Tests pass "one word, one token". The worker passes the real one.
+- The truncation trap: fastembed's tokenizer cuts text at 512 tokens, so it would report 512 for a 900-token chunk. We count with an uncut copy.
+- The worker sets the org itself (no request, no cookie). A test sends a job claiming the wrong org and proves it can't touch the document. Fail-closed again.
+- Two kinds of failure. The file is the problem (scanned, damaged): fail now with a clear message, retrying won't help. Something else broke: let arq retry, and on the last try fail politely while the full error goes to the logs.
+- Retries must be safe. The job deletes the document's old chunks before saving new ones and skips documents already `ready`. Idempotent.
+- First real run: my test CV came out as "AI-NativeFullStackEngineer". Some PDFs have no space characters at all, and pdfplumber guesses spaces from the gaps between letters. Its default (3 points) glues tight text together. I compared settings on the real file, picked `x_tolerance_ratio=0.15` (tolerance scales with font size), and wrote a test with a hand-built PDF that has no spaces. Checked it fails without the fix.
+- The reload that didn't reload: arq's `--watch` restarts the worker loop but keeps the old code in memory, so my new worker kept running the stub. `watchfiles` restarts the whole process instead.
+- Results on real files: a 1-page CV became 4 chunks, 116 to 400 tokens, all under the limit. Embedding took about a second. The model downloads once (67 MB, about 20 seconds).
+- 69 tests now.
+- The tests that ate my data: once I ran pytest inside Docker, my account kept vanishing and a document's chunks disappeared. `conftest.py` used `os.environ.setdefault`, which means "use the test database unless DATABASE_URL is already set". Inside the container it was set, to the dev database. So every test run wiped my dev data. Now the tests always add `_test` to the database name, and a new test fails if they ever run anywhere else. Lesson: `setdefault` is a polite suggestion, not a rule.
+- 70 tests now.
+
+## Documents in the app: the page
+
+- New workspace pages live at `/w/<orgId>/...` with a sidebar. Only what exists today is in it (Documents). Search, Ask and Members arrive with their features; nav items that do nothing would be fake.
+- The documents page is a Server Component that fetches on the server and streams in (◐ in the build). The filter tabs need clicks, so that one piece is a Client Component that gets the documents as a prop.
+- `cache()` from React means the sidebar and the page can both ask for my workspaces and only one request goes to the API.
+- Four API statuses, three that people care about: Ready, Reading (queued and processing look the same from outside) and Needs attention. One function, `statusGroup`, does the mapping so tabs, counts and badges can't disagree.
+- A workspace you're not in shows "not found", never "forbidden". Same rule as the API.
+- The bug that typechecked: my workspace rows showed up empty. `import { ChevronRight, Link } from "lucide-react"`. Lucide has a chain-link icon called `Link`, and auto-import grabbed it instead of Next's `Link`. An icon ignores its children, so the names vanished. TypeScript and lint were happy because an SVG accepts `href` too. The clue was React's hydration error: an `<svg>` where the server sent a `<span>`.
+
+## Documents in the app: uploading and live status
+
+- "Add documents" opens a slide-over panel. It's open when the URL has `?upload=1`, so any link can open it and Back closes it.
+- The browser checks type and size before uploading, so a 40 MB file fails at once instead of after a minute. The API checks again, because anyone can skip the browser. Browser checks are for speed; server checks are the real protection.
+- Progress bars need `XMLHttpRequest`. `fetch()` can't report how much of an upload has been sent.
+- Some errors get a retry button and some don't. "Already in this workspace" will fail the same way forever. "Couldn't reach Citadel" might work next time.
+- The 10 MB surprise: a 20 MB upload failed with "Something went wrong". The Next.js log said it only passes the first 10 MB of a request on to the API, then hangs up. One line in `next.config.ts` (`proxyClientMaxBodySize`) fixed it. Uploads go browser, then Next.js, then the API, and every hop has its own limits.
+- Live status is plain polling: while anything says Reading, the page asks the server for fresh data every 3 seconds. It stops when nothing is Reading and pauses in hidden tabs. I watched it in a real browser: Reading turned into Ready within 5 seconds, no skeleton flashes, and zero requests once everything was done. Server-sent events or WebSockets would be fancier, but they're not worth it for a few documents.
+- Feature 2 done. 71 API tests, 76 web tests.

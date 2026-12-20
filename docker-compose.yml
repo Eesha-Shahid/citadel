@@ -38,6 +38,8 @@ services:
       # Migrations run as the owner role.
       DATABASE_ADMIN_URL: postgresql+asyncpg://citadel:citadel@db:5432/citadel
       REDIS_URL: redis://redis:6379/0
+      UPLOAD_DIR: /data/uploads
+      FASTEMBED_CACHE_PATH: /data/models
       # Windows bind mounts don't send file events, so poll for changes.
       WATCHFILES_FORCE_POLLING: "true"
     ports:
@@ -45,6 +47,31 @@ services:
     volumes:
       - ./apps/api/app:/app/app
       - ./apps/api/tests:/app/tests
+      - ./apps/api/migrations:/app/migrations
+      - uploads:/data/uploads
+      - models:/data/models
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Runs the slow work (reading files, chunking, embedding) off the web request.
+  # Restarts by itself when code in app/ changes. (arq's own --watch restarts
+  # the loop but keeps the old code loaded, so watchfiles restarts the process.)
+  worker:
+    build: ./apps/api
+    command: uv run watchfiles --filter python "arq app.worker.WorkerSettings" app
+    environment:
+      DATABASE_URL: postgresql+asyncpg://citadel_app:citadel_app@db:5432/citadel
+      REDIS_URL: redis://redis:6379/0
+      UPLOAD_DIR: /data/uploads
+      FASTEMBED_CACHE_PATH: /data/models
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./apps/api/app:/app/app
+      - uploads:/data/uploads
+      - models:/data/models
     depends_on:
       db:
         condition: service_healthy
@@ -53,3 +80,7 @@ services:
 
 volumes:
   pgdata:
+  # Uploaded files, shared by the API and the worker.
+  uploads:
+  # The embedding model, downloaded once and kept.
+  models:

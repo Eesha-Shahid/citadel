@@ -1,11 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
-
-
-class DocumentCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=300)
+from pydantic import BaseModel, ConfigDict
 
 
 class DocumentOut(BaseModel):
@@ -13,4 +9,11 @@ class DocumentOut(BaseModel):
 
     id: uuid.UUID
     title: str
+    filename: str | None
+    content_type: str | None
+    size_bytes: int | None
+    status: str
+    error: str | None
+    page_count: int | None
     created_at: datetime
+    processed_at: datetime | None

@@ -104,3 +104,11 @@ mark.hl.on {
   position: relative;
   z-index: 1;
 }
+
+/* The upload panel slides in from the right. */
+@keyframes sheet-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}

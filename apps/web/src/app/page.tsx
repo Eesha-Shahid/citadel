@@ -2,6 +2,8 @@ import { Suspense } from "react";
 
 import { SignOutButton } from "@/components/sign-out-button";
 import { getMe, getMyOrgs, type Role } from "@/lib/server-api";
+import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 
 export default function Home() {
   return (
@@ -35,19 +37,30 @@ async function Welcome() {
 
       <section className="mt-8 rounded-2xl border border-line bg-white shadow-[0_1px_2px_rgba(28,27,34,0.04)]">
         <h2 className="border-b border-[#F3F3F6] px-5 py-3.5 text-[13px] font-semibold">Your workspaces</h2>
+        {orgs.length === 0 && (
+          <p className="px-5 py-6 text-[13.5px] text-muted">
+            You&apos;re not in any workspace yet. Ask a teammate to invite you.
+          </p>
+        )}
         <ul className="divide-y divide-[#F3F3F6]">
           {orgs.map((org) => (
-            <li key={org.id} className="flex items-center gap-3 px-5 py-3">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-ink text-[12px] font-semibold text-white">
-                {org.name.charAt(0).toUpperCase()}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-[480]">{org.name}</span>
-                <span className="block text-[12px] text-faint">citadel.app/{org.slug}</span>
-              </span>
-              <span className={`rounded-md px-2 py-0.5 text-[11.5px] font-[480] ${ROLE_STYLE[org.role]}`}>
-                {ROLE_LABEL[org.role]}
-              </span>
+            <li key={org.id}>
+              <Link
+                href={`/w/${org.id}/documents`}
+                className="flex items-center gap-3 px-5 py-3 transition hover:bg-[#FAFAFB] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet"
+              >
+                <span className="flex size-8 items-center justify-center rounded-lg bg-ink text-[12px] font-semibold text-white">
+                  {org.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-[480]">{org.name}</span>
+                  <span className="block text-[12px] text-faint">citadel.app/{org.slug}</span>
+                </span>
+                <span className={`rounded-md px-2 py-0.5 text-[11.5px] font-[480] ${ROLE_STYLE[org.role]}`}>
+                  {ROLE_LABEL[org.role]}
+                </span>
+                <ChevronRight size={15} className="text-faint" aria-hidden="true" />
+              </Link>
             </li>
           ))}
         </ul>
