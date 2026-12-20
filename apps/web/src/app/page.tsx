@@ -37,6 +37,11 @@ async function Welcome() {
 
       <section className="mt-8 rounded-2xl border border-line bg-white shadow-[0_1px_2px_rgba(28,27,34,0.04)]">
         <h2 className="border-b border-[#F3F3F6] px-5 py-3.5 text-[13px] font-semibold">Your workspaces</h2>
+        {orgs.length === 0 && (
+          <p className="px-5 py-6 text-[13.5px] text-muted">
+            You&apos;re not in any workspace yet. Ask a teammate to invite you.
+          </p>
+        )}
         <ul className="divide-y divide-[#F3F3F6]">
           {orgs.map((org) => (
             <li key={org.id}>
