@@ -47,6 +47,7 @@ def embedder(service: FakeService, **kwargs) -> tuple[HttpEmbedder, list[float]]
     client = HttpEmbedder(
         "http://embeddings",
         word_tokenizer(),
+        model="test-model",
         transport=httpx.MockTransport(service),
         sleep=waits.append,  # record the waits instead of really waiting
         **kwargs,

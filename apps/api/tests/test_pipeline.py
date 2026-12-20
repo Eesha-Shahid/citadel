@@ -17,6 +17,8 @@ DIM = get_settings().embedding_dim
 class FakeEmbedder:
     """One word counts as one token, and every chunk gets the same small vector."""
 
+    model = "fake-model"
+
     def __init__(self, fail: bool = False) -> None:
         self.fail = fail
 
@@ -91,6 +93,7 @@ async def test_a_good_pdf_becomes_ready_with_chunks(admin_engine):
     assert document.error is None
     assert document.page_count == 3
     assert document.processed_at is not None
+    assert document.embedding_model == "fake-model"
 
     chunks = await get_chunks(admin_engine, doc)
     assert [(c.position, c.page) for c in chunks] == [(0, 1), (1, 3)]
