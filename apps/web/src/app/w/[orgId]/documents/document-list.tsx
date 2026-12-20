@@ -1,8 +1,10 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CircleCheck, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
+import { buttonClass } from "@/components/ui/button";
 import {
   countByGroup,
   type Document,
@@ -155,6 +157,10 @@ function EmptyState() {
         Citadel answers questions from your policies, guides and FAQs, and cites the exact page each
         answer comes from.
       </p>
+      <Link href="?upload=1" scroll={false} className={buttonClass("primary", "mt-5")}>
+        <Plus size={16} aria-hidden="true" />
+        Add documents
+      </Link>
     </div>
   );
 }

@@ -1,11 +1,16 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
+import Link from "next/link";
 import { Suspense } from "react";
 
+import { buttonClass } from "@/components/ui/button";
 import { getDocuments, getOrg } from "@/lib/server-api";
 
 import { DocumentList } from "./document-list";
+import { UploadPanel } from "./upload-panel";
 
-export default function DocumentsPage({ params }: PageProps<"/w/[orgId]/documents">) {
+export default function DocumentsPage({
+  params,
+}: PageProps<"/w/[orgId]/documents">) {
   return (
     <Suspense fallback={<Loading />}>
       <Documents params={params} />
@@ -13,10 +18,17 @@ export default function DocumentsPage({ params }: PageProps<"/w/[orgId]/document
   );
 }
 
-async function Documents({ params }: { params: PageProps<"/w/[orgId]/documents">["params"] }) {
+async function Documents({
+  params,
+}: {
+  params: PageProps<"/w/[orgId]/documents">["params"];
+}) {
   const { orgId } = await params;
   // Both at once. getOrg reuses the workspace list the sidebar already fetched.
-  const [org, documents] = await Promise.all([getOrg(orgId), getDocuments(orgId)]);
+  const [org, documents] = await Promise.all([
+    getOrg(orgId),
+    getDocuments(orgId),
+  ]);
 
   return (
     <>
@@ -27,10 +39,27 @@ async function Documents({ params }: { params: PageProps<"/w/[orgId]/documents">
       </div>
 
       <main className="mx-auto w-full max-w-[976px] px-4 py-7 md:px-10 md:py-9">
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">Documents</h1>
-        <p className="mt-1 text-[14px] text-muted">The only sources Citadel answers from.</p>
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.01em]">
+              Documents
+            </h1>
+            <p className="mt-1 text-[14px] text-muted">
+              The only sources Citadel answers from.
+            </p>
+          </div>
+          <Link
+            href="?upload=1"
+            scroll={false}
+            className={buttonClass("primary", "shrink-0")}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Add documents
+          </Link>
+        </div>
 
         <DocumentList documents={documents} />
+        <UploadPanel orgId={orgId} orgName={org.name} />
       </main>
     </>
   );
