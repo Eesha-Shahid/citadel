@@ -2,7 +2,8 @@ import { Suspense } from "react";
 
 import { SignOutButton } from "@/components/sign-out-button";
 import { getMe, getMyOrgs, type Role } from "@/lib/server-api";
-import { ChevronRight, Link } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import Link from "next/link";
 
 export default function Home() {
   return (
