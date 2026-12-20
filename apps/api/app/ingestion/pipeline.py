@@ -17,7 +17,8 @@ from app.storage import Storage
 
 log = logging.getLogger(__name__)
 
-SOMETHING_WENT_WRONG = "Something went wrong while reading this file. Try uploading it again."
+# Usually temporary (a service was down), so the advice is to try the same document again.
+SOMETHING_WENT_WRONG = "Something went wrong while reading this file. Try again in a minute."
 
 
 async def ingest_document(
