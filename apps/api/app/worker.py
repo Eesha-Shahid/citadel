@@ -9,6 +9,7 @@ so every job must say which org it is working for before it touches data.
 import asyncio
 import uuid
 
+from arq import Retry
 from arq.connections import RedisSettings
 
 from app.config import get_settings
@@ -28,14 +29,24 @@ async def ping(ctx: dict) -> str:
     return "pong"
 
 
+# Wait before trying a failed job again: 15s, then 30s.
+RETRY_DELAY_SECONDS = 15
+
+
 async def ingest_document(ctx: dict, document_id: str, org_id: str) -> None:
-    await pipeline.ingest_document(
-        uuid.UUID(document_id),
-        uuid.UUID(org_id),
-        storage=ctx["storage"],
-        embedder=ctx["embedder"],
-        last_try=ctx["job_try"] >= WorkerSettings.max_tries,
-    )
+    try:
+        await pipeline.ingest_document(
+            uuid.UUID(document_id),
+            uuid.UUID(org_id),
+            storage=ctx["storage"],
+            embedder=ctx["embedder"],
+            last_try=ctx["job_try"] >= WorkerSettings.max_tries,
+        )
+    except Exception as exc:
+        # arq only retries a job that raises Retry. Any other error ends the job
+        # for good, and the document would say "Reading" forever. On the last
+        # try the pipeline marks the document failed instead of raising.
+        raise Retry(defer=RETRY_DELAY_SECONDS * ctx["job_try"]) from exc
 
 
 class WorkerSettings:
