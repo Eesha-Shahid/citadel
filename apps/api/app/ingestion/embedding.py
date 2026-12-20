@@ -1,12 +1,31 @@
-"""Turns text into vectors with a free local model (no API key, no bill)."""
+"""Turns text into vectors by calling the embeddings service.
+
+The model runs in its own service (Hugging Face's text-embeddings-inference), so
+it's loaded once and shared by the API and the worker, instead of each holding
+its own 300 MB copy. Everything else talks to the small Embedder interface, so
+nothing outside this file knows or cares where the vectors come from.
+"""
 
 import asyncio
+import logging
+import time
+from collections.abc import Callable
 from typing import Protocol
 
-from fastembed import TextEmbedding
+import httpx
 from tokenizers import Tokenizer
 
 from app.config import get_settings
+
+log = logging.getLogger(__name__)
+
+# This model was trained with this instruction in front of questions (not passages).
+# It moves questions closer to the passages that answer them.
+QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
+
+# Worth trying again: the service is overloaded (429) or not ready yet (503).
+# Anything else (a 413 or 422) will fail the same way every time.
+RETRYABLE_STATUS = {429, 502, 503, 504}
 
 
 class Embedder(Protocol):
@@ -15,43 +34,106 @@ class Embedder(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 
 
-class FastEmbedder:
-    """BAAI/bge-small-en-v1.5 through fastembed. Downloads about 67 MB the first time."""
+class EmbeddingServiceError(Exception):
+    """The embeddings service couldn't be reached, or refused the request."""
 
-    def __init__(self) -> None:
-        settings = get_settings()
-        self.model = TextEmbedding(settings.embedding_model)
-        # fastembed's tokenizer quietly cuts text at 512 tokens, which would make
-        # every long text look short. Count with an uncut copy instead.
-        self.counter = Tokenizer.from_str(self.model.model.tokenizer.to_str())
-        self.counter.no_truncation()
-        self.counter.no_padding()
+
+def load_tokenizer(model: str) -> Tokenizer:
+    """Only the model's tokenizer (under 1 MB), for counting tokens locally.
+
+    The chunker counts tokens thousands of times per document. Asking the service
+    over the network each time would make ingestion crawl.
+    """
+    tokenizer = Tokenizer.from_pretrained(model)
+    # Count the real length. A tokenizer set to cut at 512 would report 512 for
+    # a 900-token text, and the chunker would believe it.
+    tokenizer.no_truncation()
+    tokenizer.no_padding()
+    return tokenizer
+
+
+class HttpEmbedder:
+    def __init__(
+        self,
+        base_url: str,
+        tokenizer: Tokenizer,
+        *,
+        batch_size: int = 32,
+        timeout: float = 30.0,
+        attempts: int = 3,
+        transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        # One client, reused for every call: it keeps connections open (a pool),
+        # instead of opening a new one for each request.
+        self.client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
+        self.tokenizer = tokenizer
+        self.batch_size = batch_size
+        self.attempts = attempts
+        self.sleep = sleep  # swapped out in tests, so they don't really wait
 
     def count_tokens(self, text: str) -> int:
-        return len(self.counter.encode(text, add_special_tokens=False).ids)
+        return len(self.tokenizer.encode(text, add_special_tokens=False).ids)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        # passage_embed, not query_embed: these are documents, not questions.
-        return [vector.tolist() for vector in self.model.passage_embed(texts)]
+        # A 300-page PDF can have a thousand chunks. Send them in batches.
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self.batch_size):
+            vectors.extend(self._embed(texts[start : start + self.batch_size]))
+        return vectors
 
     def embed_query(self, text: str) -> list[float]:
-        # Questions get embedded slightly differently from passages. This model
-        # was trained with a short instruction in front of questions, and
-        # query_embed adds it, so questions land near the passages that answer them.
-        return next(iter(self.model.query_embed(text))).tolist()
+        return self._embed([QUERY_INSTRUCTION + text])[0]
+
+    def _embed(self, inputs: list[str]) -> list[list[float]]:
+        problem = "no attempts made"
+        for attempt in range(1, self.attempts + 1):
+            try:
+                response = self.client.post(
+                    "/embed",
+                    # truncate: a safety net. The chunker keeps chunks well under the
+                    # model's 512-token limit, but a long question shouldn't crash search.
+                    json={"inputs": inputs, "normalize": True, "truncate": True},
+                )
+            except httpx.TransportError as exc:  # couldn't connect, timed out, dropped
+                problem = f"{type(exc).__name__}: {exc}"
+            else:
+                if response.status_code == 200:
+                    return response.json()
+                problem = f"HTTP {response.status_code}: {response.text[:200]}"
+                if response.status_code not in RETRYABLE_STATUS:
+                    break  # retrying won't change the answer
+
+            if attempt < self.attempts:
+                # Wait a little longer each time (0.5s, then 1s), so a struggling
+                # service gets room to recover instead of a stampede.
+                delay = 0.5 * 2 ** (attempt - 1)
+                log.warning("Embeddings service: %s. Retrying in %.1fs.", problem, delay)
+                self.sleep(delay)
+
+        raise EmbeddingServiceError(f"Embeddings service failed: {problem}")
 
 
-# The API loads the model the first time someone searches, then keeps it.
-# Loading takes a couple of seconds and about 300 MB of memory, so once is plenty.
-_embedder: FastEmbedder | None = None
-_loading = asyncio.Lock()
+def make_embedder() -> HttpEmbedder:
+    settings = get_settings()
+    return HttpEmbedder(
+        settings.embeddings_url,
+        load_tokenizer(settings.embedding_model),
+        batch_size=settings.embedding_batch_size,
+        timeout=settings.embedding_timeout_seconds,
+    )
+
+
+# Created on first use, then shared. Downloading the tokenizer happens once.
+_embedder: HttpEmbedder | None = None
+_creating = asyncio.Lock()
 
 
 async def get_embedder() -> Embedder:
     global _embedder
     if _embedder is None:
-        # Two searches arriving at once would otherwise both load the model.
-        async with _loading:
+        # Two searches arriving at once would otherwise both create one.
+        async with _creating:
             if _embedder is None:
-                _embedder = await asyncio.to_thread(FastEmbedder)
+                _embedder = await asyncio.to_thread(make_embedder)
     return _embedder

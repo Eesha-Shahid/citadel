@@ -13,14 +13,13 @@ from arq.connections import RedisSettings
 
 from app.config import get_settings
 from app.ingestion import pipeline
-from app.ingestion.embedding import FastEmbedder
+from app.ingestion.embedding import make_embedder
 from app.storage import get_storage
 
 
 async def startup(ctx: dict) -> None:
-    # Load the model once, not once per job. The first start downloads it.
-    ctx["embedder"] = await asyncio.to_thread(FastEmbedder)
-    ctx["storage"] = get_storage()
+    # One client for every job. The first start downloads the tokenizer (under 1 MB).
+    ctx["embedder"] = await asyncio.to_thread(make_embedder)
 
 
 async def ping(ctx: dict) -> str:
