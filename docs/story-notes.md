@@ -161,3 +161,12 @@ Writing rules for the posts:
 - 69 tests now.
 - The tests that ate my data: once I ran pytest inside Docker, my account kept vanishing and a document's chunks disappeared. `conftest.py` used `os.environ.setdefault`, which means "use the test database unless DATABASE_URL is already set". Inside the container it was set, to the dev database. So every test run wiped my dev data. Now the tests always add `_test` to the database name, and a new test fails if they ever run anywhere else. Lesson: `setdefault` is a polite suggestion, not a rule.
 - 70 tests now.
+
+## Documents in the app: the page
+
+- New workspace pages live at `/w/<orgId>/...` with a sidebar. Only what exists today is in it (Documents). Search, Ask and Members arrive with their features; nav items that do nothing would be fake.
+- The documents page is a Server Component that fetches on the server and streams in (◐ in the build). The filter tabs need clicks, so that one piece is a Client Component that gets the documents as a prop.
+- `cache()` from React means the sidebar and the page can both ask for my workspaces and only one request goes to the API.
+- Four API statuses, three that people care about: Ready, Reading (queued and processing look the same from outside) and Needs attention. One function, `statusGroup`, does the mapping so tabs, counts and badges can't disagree.
+- A workspace you're not in shows "not found", never "forbidden". Same rule as the API.
+- The bug that typechecked: my workspace rows showed up empty. `import { ChevronRight, Link } from "lucide-react"`. Lucide has a chain-link icon called `Link`, and auto-import grabbed it instead of Next's `Link`. An icon ignores its children, so the names vanished. TypeScript and lint were happy because an SVG accepts `href` too. The clue was React's hydration error: an `<svg>` where the server sent a `<span>`.
