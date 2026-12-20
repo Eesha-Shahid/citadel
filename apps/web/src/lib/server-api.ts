@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import type { User } from "./auth";
+import type { Document } from "./documents";
 
 // The Next.js server talks to FastAPI directly. The browser never sees this address.
 const API_URL = process.env.API_URL ?? "http://localhost:8000";
@@ -46,4 +47,8 @@ export async function getOrg(orgId: string): Promise<Org> {
   const org = (await getMyOrgs()).find((o) => o.id === orgId);
   if (!org) notFound();
   return org;
+}
+
+export function getDocuments(orgId: string): Promise<Document[]> {
+  return apiGet<Document[]>(`/orgs/${orgId}/documents`);
 }
