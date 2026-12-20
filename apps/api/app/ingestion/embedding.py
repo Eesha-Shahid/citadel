@@ -11,6 +11,7 @@ from app.config import get_settings
 class Embedder(Protocol):
     def count_tokens(self, text: str) -> int: ...
     def embed(self, texts: list[str]) -> list[list[float]]: ...
+    def embed_query(self, text: str) -> list[float]: ...
 
 
 class FastEmbedder:
@@ -31,3 +32,9 @@ class FastEmbedder:
     def embed(self, texts: list[str]) -> list[list[float]]:
         # passage_embed, not query_embed: these are documents, not questions.
         return [vector.tolist() for vector in self.model.passage_embed(texts)]
+
+    def embed_query(self, text: str) -> list[float]:
+        # Questions get embedded slightly differently from passages. This model
+        # was trained with a short instruction in front of questions, and
+        # query_embed adds it, so questions land near the passages that answer them.
+        return next(iter(self.model.query_embed(text))).tolist()
