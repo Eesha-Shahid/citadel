@@ -1,0 +1,59 @@
+"""Combining vector search and keyword search into one ranked list."""
+
+import asyncio
+import uuid
+from dataclasses import replace
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ingestion.embedding import Embedder
+from app.retrieval.search import Filters, Hit, keyword_search, vector_search
+
+# The standard value from the paper that introduced RRF. It decides how much
+# being ranked 1st beats being ranked 10th. Bigger k flattens the difference.
+RRF_K = 60
+
+
+def reciprocal_rank_fusion(ranked: dict[str, list[Hit]], k: int = RRF_K) -> list[Hit]:
+    """Merge ranked lists by position, not by score.
+
+    A vector similarity of 0.82 and a keyword rank of 0.1 are on different scales,
+    so adding them up means nothing. Positions are comparable: 1st is 1st. Each
+    list gives every chunk 1 / (k + its position), and the totals decide.
+    A chunk near the top of both lists beats one at the top of only one.
+    """
+    totals: dict[uuid.UUID, float] = {}
+    found_by: dict[uuid.UUID, list[str]] = {}
+    first_seen: dict[uuid.UUID, Hit] = {}
+
+    for name, hits in ranked.items():
+        for position, hit in enumerate(hits, start=1):
+            totals[hit.chunk_id] = totals.get(hit.chunk_id, 0.0) + 1 / (k + position)
+            found_by.setdefault(hit.chunk_id, []).append(name)
+            first_seen.setdefault(hit.chunk_id, hit)
+
+    order = sorted(totals, key=lambda chunk_id: totals[chunk_id], reverse=True)
+    return [
+        replace(first_seen[chunk_id], score=totals[chunk_id], via=tuple(found_by[chunk_id]))
+        for chunk_id in order
+    ]
+
+
+async def hybrid_search(
+    session: AsyncSession,
+    org_id: uuid.UUID,
+    query: str,
+    embedder: Embedder,
+    limit: int = 8,
+    filters: Filters | None = None,
+) -> list[Hit]:
+    """Search by meaning and by words, then merge the two lists."""
+    # Ask each search for more than we need. A chunk ranked 15th by meaning but
+    # 2nd by words can still win once the lists are merged.
+    candidates = max(limit * 4, 20)
+    # Embedding is CPU work that blocks, so it runs in a thread.
+    query_embedding = await asyncio.to_thread(embedder.embed_query, query)
+
+    by_meaning = await vector_search(session, org_id, query_embedding, candidates, filters)
+    by_words = await keyword_search(session, org_id, query, candidates, filters)
+    return reciprocal_rank_fusion({"meaning": by_meaning, "words": by_words})[:limit]
