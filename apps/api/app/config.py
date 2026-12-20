@@ -34,8 +34,10 @@ class Settings(BaseSettings):
     embeddings_url: str = "http://localhost:8080"
     # How many chunks to send per request. TEI's own limit is 32 by default.
     embedding_batch_size: int = 32
-    # A stuck service must not hang a search forever.
+    # A stuck service must not hang anything forever. Ingestion runs in the
+    # background and can wait; a search has a person waiting, so it gives up sooner.
     embedding_timeout_seconds: float = 30.0
+    embedding_query_timeout_seconds: float = 5.0
 
 
 @lru_cache
