@@ -180,3 +180,41 @@ Writing rules for the posts:
 - The 10 MB surprise: a 20 MB upload failed with "Something went wrong". The Next.js log said it only passes the first 10 MB of a request on to the API, then hangs up. One line in `next.config.ts` (`proxyClientMaxBodySize`) fixed it. Uploads go browser, then Next.js, then the API, and every hop has its own limits.
 - Live status is plain polling: while anything says Reading, the page asks the server for fresh data every 3 seconds. It stops when nothing is Reading and pauses in hidden tabs. I watched it in a real browser: Reading turned into Ready within 5 seconds, no skeleton flashes, and zero requests once everything was done. Server-sent events or WebSockets would be fancier, but they're not worth it for a few documents.
 - Feature 2 done. 71 API tests, 76 web tests.
+
+## Retrieval: the plan
+
+- Feature 3 is search: vector search for meaning, keyword search for exact words, then both combined. A reranker comes only if a scoreboard on real questions shows it helps.
+- Two reader comments shaped this feature. Raza (post #1) pointed out that views skip RLS, which led to a test that no table or view can skip it. Divine (post #2) asked about automated checks on extracted text. I didn't have any yet, so text quality checks are on the list.
+
+## Retrieval: the indexes
+
+- An HNSW index for vectors (`vector_cosine_ops`) and a GIN index on a generated `search_vector` column for words. Postgres keeps the column up to date by itself.
+- `EXPLAIN` showed a Seq Scan where I expected the index. The planner had no statistics on the new table yet. After `ANALYZE` it picked the index. The planner guesses from statistics, so a wrong guess usually means old or missing ones.
+
+## Retrieval: vector and keyword search
+
+- Vector search always returns the nearest chunks, even when nothing is relevant. "Nearest" is not the same as "good".
+- My first keyword search used `websearch_to_tsquery`, which needs every word to match. A real question like "how long do refunds take" matched nothing, because no chunk had all of those words. I switched to matching any word and ranking by `ts_rank_cd`, so chunks with more of the words come first.
+
+## Retrieval: hybrid search and the filtering trap
+
+- Reciprocal Rank Fusion merges the two lists by rank, not by score. Vector scores and keyword scores are on different scales, so adding them would be meaningless. Each result remembers which search found it ("meaning" or "words").
+- The filtering trap: HNSW finds the 40 nearest chunks first and filters after. If you filter to one small document, all 40 can belong to other documents, and you get zero results. pgvector 0.8's iterative scans keep searching until enough rows pass the filter. Turning that on is one `SET LOCAL`.
+- Proving the trap in a test was harder than fixing it. The planner was too clever: it used the `document_id` index and skipped HNSW entirely. The test drops those indexes inside a transaction that gets rolled back.
+- The test was flaky at first. HNSW is approximate, and my made-up vectors were too extreme for it. Gentler vectors and running it 15 times in a row made it stable. A test that passes 9 times out of 10 is a broken test.
+
+## Retrieval: the search endpoint
+
+- `POST /orgs/{id}/search`, not GET. A question can be private, and GET puts it in URLs, which end up in logs and browser history.
+- The model loads on the first search, not at startup. Two searches arriving at once would both load it, so the loading uses a lock and checks twice (double-checked locking).
+
+## Retrieval: the model as its own service
+
+- Problem: the API and the worker each loaded their own copy of the embedding model. Same model, twice the memory, and twice the download.
+- Fix: the model runs in its own container, Hugging Face's text-embeddings-inference (TEI). The API and the worker call it over HTTP. Nothing else changed, because everything already talked to a small `Embedder` interface.
+- The client is where the production work is: one connection pool, a 30 second timeout, batches of 32, and retries only for errors that might pass (network errors, 429, 503) with waits of 0.5s then 1s. A 422 means bad input, so retrying it is pointless.
+- Token counting stays local. The chunker counts tokens thousands of times per document, so only the tokenizer (under 1 MB) lives in the API and worker.
+- Measured after: embeddings 326 MB, API 207 MB, worker 145 MB. The model now lives in one place.
+- `tokenizers` released 1.0 while I was building this and removed methods I use. Pinned to `<1`.
+- The health check bug: TEI's image has no curl, so the check used bash's `/dev/tcp`. Docker's `CMD-SHELL` runs `/bin/sh`, which in that image is dash, and dash has no `/dev/tcp`. The check failed every time, even with the model running. I had tested it in bash. Lesson: test a health check in the shell the container uses.
+- A one-word slip broke the worker: replacing "the embedder lines" also removed the line that set up storage. No test starts the real worker, so only a real upload would have caught it.
