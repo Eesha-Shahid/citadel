@@ -9,6 +9,11 @@ const styles: Record<Variant, string> = {
     "bg-white text-[#2C2B33] border border-[#E8E8EC] shadow-[0_1px_1px_rgba(28,27,34,.03)] hover:border-[#DCDCE2] hover:bg-[#FAFAFB]",
 };
 
+/** Button looks for things that aren't buttons, like a link that opens a panel. */
+export function buttonClass(variant: Variant = "primary", className = ""): string {
+  return `inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-[13.5px] font-[480] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet disabled:cursor-not-allowed disabled:opacity-70 ${styles[variant]} ${className}`;
+}
+
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: Variant;
   /** Shows a small spinner and stops double clicks, but keeps the label. */
@@ -28,7 +33,7 @@ export function Button({
       {...props}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-[13.5px] font-[480] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet disabled:cursor-not-allowed disabled:opacity-70 ${styles[variant]} ${className}`}
+      className={buttonClass(variant, className)}
     >
       {loading && (
         <span
