@@ -136,6 +136,16 @@ async def test_keyword_search_ranks_more_matches_higher(admin_engine):
     assert hits[0].text.startswith("Refunds take fourteen days.")
 
 
+async def test_keyword_search_matches_any_word_of_a_question(admin_engine):
+    acme = await create_org(admin_engine, "acme")
+    await handbook(admin_engine, acme)
+
+    # No chunk contains "how", "long" and "do". It only needs some of the words.
+    hits = await search_as(acme, keyword_search, "How long do refunds take?")
+
+    assert hits[0].text == "Refunds take fourteen days."
+
+
 async def test_keyword_search_with_no_real_words_finds_nothing(admin_engine):
     acme = await create_org(admin_engine, "acme")
     await handbook(admin_engine, acme)
