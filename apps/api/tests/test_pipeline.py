@@ -6,7 +6,10 @@ import pytest
 from sqlalchemy import text
 
 from app.config import get_settings
+from app.ingestion import pipeline
+from app.ingestion.extract import Page
 from app.ingestion.pipeline import SOMETHING_WENT_WRONG, ingest_document
+from app.ingestion.quality import ALL_GARBLED
 from app.storage import get_storage
 from tests.test_extract import make_pdf
 from tests.test_rls import create_org
@@ -94,6 +97,7 @@ async def test_a_good_pdf_becomes_ready_with_chunks(admin_engine):
     assert document.page_count == 3
     assert document.processed_at is not None
     assert document.embedding_model == "fake-model"
+    assert document.warning is None
 
     chunks = await get_chunks(admin_engine, doc)
     assert [(c.position, c.page) for c in chunks] == [(0, 1), (1, 3)]
@@ -164,3 +168,52 @@ async def test_a_job_cannot_touch_another_orgs_document(admin_engine):
 
     assert (await get_document(admin_engine, doc)).status == "queued"
     assert await get_chunks(admin_engine, doc) == []
+
+
+@pytest.fixture
+def extracted(monkeypatch):
+    """Replaces PDF reading with pages we choose, so we can feed it bad text."""
+    pages: list[Page] = []
+    monkeypatch.setattr(pipeline, "extract_pages", lambda data, content_type: pages)
+    return pages
+
+
+async def test_garbled_pages_are_skipped_and_reported(admin_engine, extracted):
+    extracted += [Page(1, "Refunds take 14 days."), Page(2, "(cid:1)(cid:2) (cid:3)(cid:4)")]
+    acme = await create_org(admin_engine, "acme")
+    doc = await add_uploaded_pdf(admin_engine, acme, make_pdf("ignored"))
+
+    await run(doc, acme)
+
+    document = await get_document(admin_engine, doc)
+    assert document.status == "ready"
+    assert document.page_count == 2
+    assert "Skipped page 2" in document.warning
+    chunks = await get_chunks(admin_engine, doc)
+    assert [c.page for c in chunks] == [1]  # nothing from page 2 was embedded
+
+
+async def test_a_document_with_only_garbled_text_fails(admin_engine, extracted):
+    extracted += [Page(1, "(cid:1)(cid:2) (cid:3)(cid:4)")]
+    acme = await create_org(admin_engine, "acme")
+    doc = await add_uploaded_pdf(admin_engine, acme, make_pdf("ignored"))
+
+    await run(doc, acme, last_try=False)  # bad text won't improve with a retry
+
+    document = await get_document(admin_engine, doc)
+    assert document.status == "failed"
+    assert document.error == ALL_GARBLED
+    assert await get_chunks(admin_engine, doc) == []
+
+
+async def test_glued_words_are_kept_but_flagged(admin_engine, extracted):
+    extracted += [Page(1, "FullStackEngineerwithexperienceinbuildingscalableapps")]
+    acme = await create_org(admin_engine, "acme")
+    doc = await add_uploaded_pdf(admin_engine, acme, make_pdf("ignored"))
+
+    await run(doc, acme)
+
+    document = await get_document(admin_engine, doc)
+    assert document.status == "ready"
+    assert "Words run together on page 1" in document.warning
+    assert len(await get_chunks(admin_engine, doc)) == 1

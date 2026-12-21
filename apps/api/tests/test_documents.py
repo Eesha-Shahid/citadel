@@ -29,6 +29,7 @@ async def test_upload_creates_a_queued_document_and_a_job(client, fake_queue):
     assert doc["content_type"] == "application/pdf"
     assert doc["size_bytes"] == len(PDF)
     assert doc["status"] == "queued"
+    assert doc["warning"] is None
     assert fake_queue.jobs == [("ingest_document", doc["id"], org["id"])]
 
 
