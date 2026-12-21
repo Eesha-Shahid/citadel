@@ -58,5 +58,11 @@ class Document(IdMixin, TimestampMixin, Base):
         String(20), default=DocumentStatus.QUEUED, server_default=DocumentStatus.QUEUED
     )
     error: Mapped[str | None] = mapped_column(Text)
+    # Ready, but something about the text may make it harder to find.
+    warning: Mapped[str | None] = mapped_column(Text)
     page_count: Mapped[int | None] = mapped_column(Integer)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Which model made this document's vectors. Vectors from different models
+    # can't be compared, so after a model change this says what to redo.
+    # Empty for documents embedded before we started recording it.
+    embedding_model: Mapped[str | None] = mapped_column(String(200))

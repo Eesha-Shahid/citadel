@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   countByGroup,
@@ -7,6 +7,7 @@ import {
   formatAdded,
   formatSize,
   metaLine,
+  retryDocument,
   statusGroup,
 } from "./documents";
 
@@ -19,6 +20,7 @@ function doc(overrides: Partial<Document> = {}): Document {
     size_bytes: 860_160,
     status: "ready",
     error: null,
+    warning: null,
     page_count: 12,
     created_at: "2026-12-17T08:00:00Z",
     processed_at: "2026-12-17T08:00:05Z",
@@ -75,5 +77,40 @@ describe("formatAdded", () => {
     expect(formatAdded("2026-12-14T12:00:00Z", now)).toBe("3 days ago");
     expect(formatAdded("2026-12-06T12:00:00Z", now)).toBe("Dec 6");
     expect(formatAdded("2025-11-30T12:00:00Z", now)).toBe("Nov 30, 2025");
+  });
+});
+
+describe("retryDocument", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function reply(status: number, body?: unknown) {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(body === undefined ? null : JSON.stringify(body), { status }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  it("posts to the retry endpoint through Next.js", async () => {
+    const fetch = reply(200, {});
+
+    expect(await retryDocument("org-1", "doc-1")).toBeNull();
+    expect(fetch).toHaveBeenCalledWith("/api/orgs/org-1/documents/doc-1/retry", {
+      method: "POST",
+    });
+  });
+
+  it("passes on the API's own message", async () => {
+    reply(409, { detail: "Only documents that couldn't be read can be tried again." });
+
+    expect(await retryDocument("org-1", "doc-1")).toBe(
+      "Only documents that couldn't be read can be tried again.",
+    );
+  });
+
+  it("explains when Citadel can't be reached", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    expect(await retryDocument("org-1", "doc-1")).toMatch(/Couldn't reach Citadel/);
   });
 });

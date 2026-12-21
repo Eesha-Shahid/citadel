@@ -28,9 +28,19 @@ class Settings(BaseSettings):
     # Ingestion. Uploaded files live here, shared by the API and the worker.
     upload_dir: str = "./data/uploads"
     max_upload_mb: int = 25
-    # A free local embedding model (MIT licence). Downloads once, about 67 MB.
+    # A free embedding model (MIT licence), served by its own embeddings service.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dim: int = 384
+    embeddings_url: str = "http://localhost:8080"
+    # How many chunks to send per request. TEI's own limit is 32 by default.
+    embedding_batch_size: int = 32
+    # A stuck service must not hang anything forever. Ingestion runs in the
+    # background and can wait; a search has a person waiting, so it gives up sooner.
+    embedding_timeout_seconds: float = 30.0
+    embedding_query_timeout_seconds: float = 5.0
+    # An optional second model that reorders the top search results. Unset means off.
+    reranker_url: str | None = None
+    reranker_timeout_seconds: float = 5.0
 
 
 @lru_cache

@@ -180,3 +180,113 @@ Writing rules for the posts:
 - The 10 MB surprise: a 20 MB upload failed with "Something went wrong". The Next.js log said it only passes the first 10 MB of a request on to the API, then hangs up. One line in `next.config.ts` (`proxyClientMaxBodySize`) fixed it. Uploads go browser, then Next.js, then the API, and every hop has its own limits.
 - Live status is plain polling: while anything says Reading, the page asks the server for fresh data every 3 seconds. It stops when nothing is Reading and pauses in hidden tabs. I watched it in a real browser: Reading turned into Ready within 5 seconds, no skeleton flashes, and zero requests once everything was done. Server-sent events or WebSockets would be fancier, but they're not worth it for a few documents.
 - Feature 2 done. 71 API tests, 76 web tests.
+
+## Retrieval: the plan
+
+- Feature 3 is search: vector search for meaning, keyword search for exact words, then both combined. A reranker comes only if a scoreboard on real questions shows it helps.
+- Two reader comments shaped this feature. Raza (post #1) pointed out that views skip RLS, which led to a test that no table or view can skip it. Divine (post #2) asked about automated checks on extracted text. I didn't have any yet, so text quality checks are on the list.
+
+## Retrieval: the indexes
+
+- An HNSW index for vectors (`vector_cosine_ops`) and a GIN index on a generated `search_vector` column for words. Postgres keeps the column up to date by itself.
+- `EXPLAIN` showed a Seq Scan where I expected the index. The planner had no statistics on the new table yet. After `ANALYZE` it picked the index. The planner guesses from statistics, so a wrong guess usually means old or missing ones.
+
+## Retrieval: vector and keyword search
+
+- Vector search always returns the nearest chunks, even when nothing is relevant. "Nearest" is not the same as "good".
+- My first keyword search used `websearch_to_tsquery`, which needs every word to match. A real question like "how long do refunds take" matched nothing, because no chunk had all of those words. I switched to matching any word and ranking by `ts_rank_cd`, so chunks with more of the words come first.
+
+## Retrieval: hybrid search and the filtering trap
+
+- Reciprocal Rank Fusion merges the two lists by rank, not by score. Vector scores and keyword scores are on different scales, so adding them would be meaningless. Each result remembers which search found it ("meaning" or "words").
+- The filtering trap: HNSW finds the 40 nearest chunks first and filters after. If you filter to one small document, all 40 can belong to other documents, and you get zero results. pgvector 0.8's iterative scans keep searching until enough rows pass the filter. Turning that on is one `SET LOCAL`.
+- Proving the trap in a test was harder than fixing it. The planner was too clever: it used the `document_id` index and skipped HNSW entirely. The test drops those indexes inside a transaction that gets rolled back.
+- The test was flaky at first. HNSW is approximate, and my made-up vectors were too extreme for it. Gentler vectors and running it 15 times in a row made it stable. A test that passes 9 times out of 10 is a broken test.
+
+## Retrieval: the search endpoint
+
+- `POST /orgs/{id}/search`, not GET. A question can be private, and GET puts it in URLs, which end up in logs and browser history.
+- The model loads on the first search, not at startup. Two searches arriving at once would both load it, so the loading uses a lock and checks twice (double-checked locking).
+
+## Retrieval: the model as its own service
+
+- Problem: the API and the worker each loaded their own copy of the embedding model. Same model, twice the memory, and twice the download.
+- Fix: the model runs in its own container, Hugging Face's text-embeddings-inference (TEI). The API and the worker call it over HTTP. Nothing else changed, because everything already talked to a small `Embedder` interface.
+- The client is where the production work is: one connection pool, a 30 second timeout, batches of 32, and retries only for errors that might pass (network errors, 429, 503) with waits of 0.5s then 1s. A 422 means bad input, so retrying it is pointless.
+- Token counting stays local. The chunker counts tokens thousands of times per document, so only the tokenizer (under 1 MB) lives in the API and worker.
+- Measured after: embeddings 326 MB, API 207 MB, worker 145 MB. The model now lives in one place.
+- `tokenizers` released 1.0 while I was building this and removed methods I use. Pinned to `<1`.
+- The health check bug: TEI's image has no curl, so the check used bash's `/dev/tcp`. Docker's `CMD-SHELL` runs `/bin/sh`, which in that image is dash, and dash has no `/dev/tcp`. The check failed every time, even with the model running. I had tested it in bash. Lesson: test a health check in the shell the container uses.
+- A one-word slip broke the worker: replacing "the embedder lines" also removed the line that set up storage. No test starts the real worker, so only a real upload would have caught it.
+
+## Retrieval: when the embeddings service is down
+
+- Search falls back to keyword search alone and says `"degraded": true`. Worse results beat an error page. Only `EmbeddingServiceError` triggers it, so a real bug still fails loudly.
+- Questions get a smaller budget than ingestion: 5 seconds and 2 attempts, against 30 seconds and 3. Falling back is pointless if it takes a minute and a half to decide.
+- I stopped the container and searched. Answer in a couple of seconds, every result matched by words. The log showed the reason: `Name or service not known`, because a stopped container drops out of Docker's DNS.
+- Keyword-only results showed the cost of matching any word. "Which projects used .NET?" found the two .NET chunks first, then six chunks that only matched "projects" or "used".
+- The bug this found: the pipeline said `raise  # arq will try again`. I read arq's source and ran a tiny demo against Redis. An ordinary error runs once. Only `Retry` runs again. So since Feature 2, any brief failure left a document saying "Reading" forever. The worker now turns errors into `Retry` with a growing delay (15s, then 30s). On the last try the pipeline marks it failed.
+- Tested for real: stopped the model, uploaded a file, watched the worker try three times and then show Needs attention.
+
+## Retrieval: Try again
+
+- The failed document said "Try uploading it again". That was a dead end: the same file is already there, and duplicates are refused.
+- Now there's a Try again button and `POST /documents/{id}/retry`. Failures are often temporary now, so the fix is to read the same document again, not to make a copy.
+- The check and the change happen in one `UPDATE ... WHERE status = 'failed'`. Two clicks at the same moment can't both queue a job, because only one update can match the row.
+- Uploading a failed file again now says to use Try again instead.
+- Found while testing: if Redis is down during an upload, the document is saved but its job is lost, so it says Reading forever. The fix is an outbox table. It's on the later list.
+
+## Retrieval: checking text before it's embedded
+
+- Divine asked on post #2 whether I check extracted text automatically. I didn't. Now every page is checked after extraction and before chunking.
+- Bad text never crashes anything. It gets chunked, embedded and stored like good text, and it just can't be found. That silence is the reason to check.
+- Garbled pages (`(cid:12)` codes, broken characters, mostly symbols) are skipped, so they can't add noise to search. If every page is garbled, the document fails with a reason and advice.
+- Glued words are kept but flagged: "Words run together on page 1, so search may miss some of them." A document can now be Ready with a warning, in amber, not red.
+- My first glued-words check missed the exact bug from post #2. A fully glued line is one giant "word", and I was counting words: 1 bad word out of 1. Counting letters in glued runs fixed it. There's now a test that rebuilds that bug with pdfplumber's old setting.
+- Calibrated on real data: 0 false alarms on the 8 CV chunks from a real search. Links, emails, long real words and tables of numbers all pass.
+- Tested in the app with two files: a glued one became Ready with a warning, a garbled one went to Needs attention.
+- Small wrinkle: Try again shows on garbled files too, where retrying can't help. On the later list.
+- Typecheck caught a test fixture missing the new field. Vitest doesn't check types, so the tests passed anyway. CI runs both for a reason.
+
+## Retrieval: knowing which model made each vector
+
+- Vectors from two models can't be compared, and nothing crashes if you mix them. So every document now records `embedding_model`.
+- `python -m app.reembed` finds documents made by another model (or before we recorded it) and queues a job for each. The worker only redoes the vectors, not the reading or chunking, and swaps them in one transaction, so search never sees a half-done document.
+- Ran it for real: 3 documents queued, done in about 3 seconds each, then a second run said "Queued 0". Safe to run any time.
+- `IS DISTINCT FROM` instead of `!=`: in SQL, `NULL != 'x'` isn't true, it's unknown, so `!=` would have skipped exactly the old documents we wanted.
+
+## Retrieval: the scoreboard
+
+- A made-up company handbook (Larkspur Outdoor Co., 16 pages) and 32 questions, each labelled with the page that answers it. 10 exact terms, 13 paraphrases, 9 mixed. It runs through the real pipeline and the real model.
+- Results: hybrid found the right page first 81% of the time, vector 72%, keyword 69%. Keyword was perfect on exact terms, vector won on paraphrases, hybrid kept the best of both.
+- My first version of the scoring code missed nothing, but my first test document did: with only 16 chunks, "top 5" is a third of the handbook. hit@1 and MRR are the numbers to trust.
+- "Does Larkspur help pay for my professional development?" beat every search. The page says "learning budget". A vocabulary gap, the kind query rewriting is for.
+
+## Retrieval: the reranker I didn't ship
+
+- Added bge-reranker-base as a second TEI container. It reads the question and each passage together, so it's sharper than embeddings.
+- First run: it timed out. Search fell back to the merged order as designed, and the scoreboard refused to print a fake "rerank" row.
+- Measured with a long timeout: first-place hits 81% → 88%, paraphrases 54% → 77%. But 4.1 seconds and 3.7 GB per search on CPU, about 70 times slower than hybrid.
+- Decision: keep the code, switch it off (a Compose profile), try it again inside Ask. Measuring something and then saying no is a result too.
+
+## Retrieval: the scoreboard wobbled
+
+- Same handbook, same code: hybrid scored 81% one run and 78% the next.
+- 21 of 32 questions had tied keyword scores in their top 6. We broke ties by chunk id, which is random, and the scoreboard reads the handbook again each run, so the ties reshuffled.
+- Now ties break by position in the document. Two runs in a row gave identical numbers. Before comparing two settings, make sure one setting gives the same numbers twice.
+
+## Retrieval: the search page
+
+- A Search page with one box and a list of passages. The question stays in the page's state, never in the URL, because the API uses POST to keep questions out of logs and history.
+- Every state has a screen: before searching, loading, results, no matches, failure, degraded ("these results only match your words"), and no ready documents.
+- The sidebar now highlights the open page. That needed a tiny client component, because only the browser knows the current path.
+
+## Retrieval: showing why a result matched
+
+- Searching "Any employee from Cytomate?" returned the right CVs first, but the previews showed names and phone numbers, because chunks start at the top of the CV. The reason each result was there was hidden.
+- Postgres `ts_headline` picks the words around each match. Its fragment mode ends at the match ("Error LK-404 means…"), cutting off the answer. Its other mode starts at the match and loses the lead-in. I use the second and add 8 words before it myself.
+- Matches come back as `{text, match}` parts, not HTML, and React draws them in `<mark>`. Nothing in a document can turn into markup on the page.
+- Padding on `<mark>` split "LK-404" into "LK -404". A same-colour ring looks the same and takes no space.
+- The question I got next: "Muhammad's CV shouldn't be here, right?" It's there because search always fills its slots with the nearest passages. Now it shows no highlights and says "matched by meaning", so it reads as a weak match. A real cut-off has to be measured, and deciding "only Eesha and Abdul" is the answering step's job.
+- Feature 3 done. 173 API tests, 98 web tests.
+

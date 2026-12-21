@@ -1,8 +1,9 @@
-import { ChevronsUpDown, FileText, Menu } from "lucide-react";
+import { ChevronsUpDown, Menu } from "lucide-react";
 import Link from "next/link";
 
 import { SignOutButton } from "@/components/sign-out-button";
 import { getMe, getOrg, type Role } from "@/lib/server-api";
+import { NavLinks } from "./nav-links";
 
 const ROLE_LABEL: Record<Role, string> = {
   owner: "Owner",
@@ -11,15 +12,9 @@ const ROLE_LABEL: Record<Role, string> = {
   viewer: "Viewer",
 };
 
-/** Only what exists today. Search, Ask, Members and the rest arrive with their features. */
-function nav(orgId: string) {
-  return [{ href: `/w/${orgId}/documents`, label: "Documents", icon: FileText }];
-}
-
 /** The left rail on wide screens, and a slim top bar with a menu on phones. */
 export async function Sidebar({ orgId }: { orgId: string }) {
   const [org, me] = await Promise.all([getOrg(orgId), getMe()]);
-  const links = nav(orgId);
 
   return (
     <>
@@ -38,17 +33,7 @@ export async function Sidebar({ orgId }: { orgId: string }) {
         </Link>
 
         <nav aria-label="Workspace" className="mt-4 space-y-0.5">
-          {links.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              aria-current="page"
-              className="flex h-9 items-center gap-2.5 rounded-lg border border-line bg-white px-2.5 text-[14px] font-medium shadow-[0_1px_1px_rgba(28,27,34,.03)] focus-visible:outline-2 focus-visible:outline-violet"
-            >
-              <Icon size={16} className="text-violet" aria-hidden="true" />
-              {label}
-            </Link>
-          ))}
+          <NavLinks orgId={orgId} variant="rail" />
         </nav>
 
         <div className="mt-auto flex items-center gap-2.5 border-t border-line px-1 pt-3">
@@ -75,16 +60,7 @@ export async function Sidebar({ orgId }: { orgId: string }) {
             <Menu size={18} aria-hidden="true" />
           </summary>
           <div className="absolute right-0 mt-1 w-56 rounded-xl border border-line bg-white p-1.5 shadow-float">
-            {links.map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                className="flex h-11 items-center gap-2.5 rounded-lg px-2.5 text-[14px] hover:bg-rail"
-              >
-                <Icon size={16} className="text-violet" aria-hidden="true" />
-                {label}
-              </Link>
-            ))}
+            <NavLinks orgId={orgId} variant="menu" />
             <Link href="/" className="flex h-11 items-center rounded-lg px-2.5 text-[14px] hover:bg-rail">
               All workspaces
             </Link>

@@ -1,12 +1,13 @@
 import hashlib
+import uuid
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import OrgContext
-from app.models import Document
+from app.models import Document, DocumentStatus
 from app.queue import JobQueue
 from app.storage import Storage
 
@@ -26,6 +27,10 @@ class UnsupportedFileError(Exception):
 class DuplicateDocumentError(Exception):
     def __init__(self, existing: Document) -> None:
         self.existing = existing
+
+
+class NotRetryableError(Exception):
+    """Only a document whose reading failed can be tried again."""
 
 
 def check_file(filename: str, data: bytes) -> str:
@@ -113,3 +118,37 @@ async def list_documents(session: AsyncSession, ctx: OrgContext) -> list[Documen
         select(Document).where(Document.org_id == ctx.org.id).order_by(Document.created_at.desc())
     )
     return list(result)
+
+
+async def retry_document(
+    session: AsyncSession, ctx: OrgContext, queue: JobQueue, document_id: uuid.UUID
+) -> Document | None:
+    """Read a failed document again. Returns None if there's no such document here.
+
+    A failure can be temporary (the embeddings service was down for a minute), so
+    the fix is to try the same document again. Uploading it again wouldn't work:
+    the same file is already here, and duplicates are refused.
+    """
+    # Check and change in one statement. Two clicks at the same moment can't both
+    # see "failed" and queue two jobs: only one UPDATE can match the row.
+    claimed = await session.scalar(
+        update(Document)
+        .where(
+            Document.id == document_id,
+            Document.org_id == ctx.org.id,
+            Document.status == DocumentStatus.FAILED,
+        )
+        .values(status=DocumentStatus.QUEUED, error=None)
+        .returning(Document.id)
+    )
+    await session.commit()
+
+    document = await session.get(Document, document_id, populate_existing=True)
+    if document is None or document.org_id != ctx.org.id:
+        return None
+    if claimed is None:
+        raise NotRetryableError
+
+    # Only after the commit, like uploads: the worker must see the row as queued.
+    await queue.enqueue("ingest_document", str(document.id), str(ctx.org.id))
+    return document

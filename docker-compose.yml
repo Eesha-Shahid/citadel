@@ -39,7 +39,9 @@ services:
       DATABASE_ADMIN_URL: postgresql+asyncpg://citadel:citadel@db:5432/citadel
       REDIS_URL: redis://redis:6379/0
       UPLOAD_DIR: /data/uploads
-      FASTEMBED_CACHE_PATH: /data/models
+      EMBEDDINGS_URL: http://embeddings:80
+      # Where the tokenizer (under 1 MB) is kept after its first download.
+      HF_HOME: /data/models
       # Windows bind mounts don't send file events, so poll for changes.
       WATCHFILES_FORCE_POLLING: "true"
     ports:
@@ -48,12 +50,15 @@ services:
       - ./apps/api/app:/app/app
       - ./apps/api/tests:/app/tests
       - ./apps/api/migrations:/app/migrations
+      - ./apps/api/evals:/app/evals
       - uploads:/data/uploads
       - models:/data/models
     depends_on:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      embeddings:
         condition: service_healthy
 
   # Runs the slow work (reading files, chunking, embedding) off the web request.
@@ -66,7 +71,8 @@ services:
       DATABASE_URL: postgresql+asyncpg://citadel_app:citadel_app@db:5432/citadel
       REDIS_URL: redis://redis:6379/0
       UPLOAD_DIR: /data/uploads
-      FASTEMBED_CACHE_PATH: /data/models
+      EMBEDDINGS_URL: http://embeddings:80
+      HF_HOME: /data/models
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
       - ./apps/api/app:/app/app
@@ -77,10 +83,65 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      embeddings:
+        condition: service_healthy
+
+  # Turns text into vectors. The model is loaded once, here, and shared by the API
+  # and the worker over HTTP, instead of each keeping its own 300 MB copy.
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+    command: --model-id BAAI/bge-small-en-v1.5
+    ports:
+      - "8080:80"  # handy for poking at it: http://localhost:8080/docs
+    volumes:
+      - embedding-models:/data  # the model's weights, downloaded once
+    healthcheck:
+      # The image has no curl, so this uses bash's built-in /dev/tcp. It must say
+      # bash: CMD-SHELL runs /bin/sh, which is dash here and has no /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/80 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      # The very first start downloads the model, which can take several minutes
+      # on a slow connection. Once it answers, it counts as healthy right away.
+      start_period: 600s
+
+  # An optional second model that reorders the top search results. Measured: it
+  # lifted first-place accuracy from 78% to 88%, but took about 4 seconds and
+  # 3.7 GB per search on CPU, so it's off unless you ask for it:
+  #   docker compose --profile rerank up -d
+  #   docker compose exec -e RERANKER_URL=http://reranker:80 \
+  #     -e RERANKER_TIMEOUT_SECONDS=120 api uv run python -m evals.scoreboard
+  reranker:
+    profiles: [rerank]
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+    command: --model-id BAAI/bge-reranker-base
+    ports:
+      - "8081:80"  # its own docs: http://localhost:8081/docs
+    volumes:
+      - reranker-models:/data
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/80 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 600s
 
 volumes:
   pgdata:
   # Uploaded files, shared by the API and the worker.
   uploads:
-  # The embedding model, downloaded once and kept.
+  # The tokenizer the API and worker use to count tokens.
   models:
+  # The embeddings service's model weights.
+  embedding-models:
+  # The reranker's model weights.
+  reranker-models:

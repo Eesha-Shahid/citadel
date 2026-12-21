@@ -1,14 +1,19 @@
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 
 from app.config import get_settings
 from app.deps import OrgContext, SessionDep, require_role
-from app.models import Role
+from app.models import DocumentStatus, Role
 from app.queue import JobQueue, get_queue
 from app.schemas.documents import DocumentOut
 from app.services import documents as document_service
-from app.services.documents import DuplicateDocumentError, UnsupportedFileError
+from app.services.documents import (
+    DuplicateDocumentError,
+    NotRetryableError,
+    UnsupportedFileError,
+)
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/orgs/{org_id}/documents", tags=["documents"])
@@ -52,9 +57,26 @@ async def upload_document(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)
         ) from exc
     except DuplicateDocumentError as exc:
+        detail = f'This file is already in this workspace as "{exc.existing.title}".'
+        if exc.existing.status == DocumentStatus.FAILED:
+            # Uploading again won't help. Point to the thing that will.
+            detail += " Reading it failed, so use Try again on it instead."
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+
+    return DocumentOut.model_validate(document)
+
+
+@router.post("/{document_id}/retry", response_model=DocumentOut)
+async def retry_document(
+    document_id: uuid.UUID, ctx: CanWrite, session: SessionDep, queue: QueueDep
+) -> DocumentOut:
+    try:
+        document = await document_service.retry_document(session, ctx, queue, document_id)
+    except NotRetryableError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f'This file is already in this workspace as "{exc.existing.title}".',
+            detail="Only documents that couldn't be read can be tried again.",
         ) from exc
-
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     return DocumentOut.model_validate(document)
