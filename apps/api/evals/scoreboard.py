@@ -13,6 +13,7 @@ The handbook lives in its own throwaway workspace, which is deleted at the end.
 import asyncio
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from app.db import SessionLocal
 from app.ingestion.embedding import make_embedder
 from app.ingestion.pipeline import ingest_document
 from app.retrieval.hybrid import hybrid_search
+from app.retrieval.rerank import make_reranker
 from app.retrieval.search import keyword_search, vector_search
 from app.rls import set_current_org
 from app.storage import get_storage
@@ -32,7 +34,7 @@ from evals.metrics import Score, first_hit, score
 
 HERE = Path(__file__).parent
 TOP_K = 5
-MODES = ["vector", "keyword", "hybrid"]
+MODES = ["vector", "keyword", "hybrid"]  # plus "rerank" when a reranker is set up
 
 
 def handbook_pdf() -> bytes:
@@ -50,7 +52,9 @@ def handbook_pdf() -> bytes:
     return bytes(pdf.output())
 
 
-async def search_pages(mode: str, org_id: uuid.UUID, question: str, embedder) -> list[int]:
+async def search_pages(
+    mode: str, org_id: uuid.UUID, question: str, embedder, reranker
+) -> list[int]:
     async with SessionLocal() as session:
         await set_current_org(session, org_id)
         if mode == "vector":
@@ -58,8 +62,15 @@ async def search_pages(mode: str, org_id: uuid.UUID, question: str, embedder) ->
             hits = await vector_search(session, org_id, vector, TOP_K)
         elif mode == "keyword":
             hits = await keyword_search(session, org_id, question, TOP_K)
-        else:
+        elif mode == "hybrid":
             hits = (await hybrid_search(session, org_id, question, embedder, TOP_K)).hits
+        else:
+            outcome = await hybrid_search(
+                session, org_id, question, embedder, TOP_K, reranker=reranker
+            )
+            if not outcome.reranked:
+                raise SystemExit("The reranker didn't answer. Is it running and healthy?")
+            hits = outcome.hits
     return [hit.page for hit in hits]
 
 
@@ -69,6 +80,8 @@ async def main() -> None:
     admin = create_async_engine(settings.database_admin_url)
     storage = get_storage()
     embedder = make_embedder()
+    reranker = make_reranker()
+    modes = [*MODES, "rerank"] if reranker else MODES
     org_id = uuid.uuid4()
     doc_id = uuid.uuid4()
     key = f"{org_id}/{doc_id}.pdf"
@@ -106,17 +119,20 @@ async def main() -> None:
             raise SystemExit(f"The handbook didn't become ready (status: {status}).")
         print(f"Ready: {chunks} chunks.\n")
 
-        positions: dict[str, list[int | None]] = {mode: [] for mode in MODES}
-        misses: dict[str, list[str]] = {mode: [] for mode in MODES}
+        positions: dict[str, list[int | None]] = {mode: [] for mode in modes}
+        misses: dict[str, list[str]] = {mode: [] for mode in modes}
+        seconds: dict[str, float] = {mode: 0.0 for mode in modes}
         for q in questions:
-            for mode in MODES:
-                pages = await search_pages(mode, org_id, q["question"], embedder)
+            for mode in modes:
+                started = time.perf_counter()
+                pages = await search_pages(mode, org_id, q["question"], embedder, reranker)
+                seconds[mode] += time.perf_counter() - started
                 position = first_hit(pages, q["page"])
                 positions[mode].append(position)
                 if position is None:
                     misses[mode].append(q["question"])
 
-        print_report(questions, positions, misses)
+        print_report(questions, modes, positions, misses, seconds)
     finally:
         # Deleting the workspace deletes its document and chunks too (ON DELETE CASCADE).
         async with admin.begin() as conn:
@@ -125,18 +141,22 @@ async def main() -> None:
         await admin.dispose()
 
 
-def print_report(questions, positions, misses) -> None:
+def print_report(questions, modes, positions, misses, seconds) -> None:
     kinds = ["all", *sorted({q["kind"] for q in questions})]
     for kind in kinds:
         picked = [i for i, q in enumerate(questions) if kind == "all" or q["kind"] == kind]
         print(f"{kind} ({len(picked)} questions)")
-        print(f"  {'mode':<8} {'hit@1':>6} {'hit@5':>6} {'MRR':>6}")
-        for mode in MODES:
+        timing = f" {'avg ms':>7}" if kind == "all" else ""
+        print(f"  {'mode':<8} {'hit@1':>6} {'hit@5':>6} {'MRR':>6}{timing}")
+        for mode in modes:
             s: Score = score([positions[mode][i] for i in picked])
-            print(f"  {mode:<8} {s.hit_at_1:>6.0%} {s.hit_at_5:>6.0%} {s.mrr:>6.2f}")
+            row = f"  {mode:<8} {s.hit_at_1:>6.0%} {s.hit_at_5:>6.0%} {s.mrr:>6.2f}"
+            if kind == "all":
+                row += f" {seconds[mode] / len(questions) * 1000:>7.0f}"
+            print(row)
         print()
 
-    for mode in MODES:
+    for mode in modes:
         if misses[mode]:
             print(f"Missed by {mode} (not in the top {TOP_K}):")
             for question in misses[mode]:
