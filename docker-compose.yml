@@ -50,6 +50,7 @@ services:
       - ./apps/api/app:/app/app
       - ./apps/api/tests:/app/tests
       - ./apps/api/migrations:/app/migrations
+      - ./apps/api/evals:/app/evals
       - uploads:/data/uploads
       - models:/data/models
     depends_on:
