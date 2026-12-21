@@ -20,6 +20,7 @@ function doc(overrides: Partial<Document> = {}): Document {
     size_bytes: 860_160,
     status: "ready",
     error: null,
+    warning: null,
     page_count: 12,
     created_at: "2026-12-17T08:00:00Z",
     processed_at: "2026-12-17T08:00:05Z",
