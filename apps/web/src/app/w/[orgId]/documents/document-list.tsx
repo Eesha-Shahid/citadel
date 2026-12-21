@@ -1,6 +1,12 @@
 "use client";
 
-import { CircleCheck, LoaderCircle, Plus, RotateCw, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  LoaderCircle,
+  Plus,
+  RotateCw,
+  TriangleAlert,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,7 +45,10 @@ export function DocumentList({
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const counts = { all: documents.length, ...countByGroup(documents) };
-  const shown = filter === "all" ? documents : documents.filter((d) => statusGroup(d) === filter);
+  const shown =
+    filter === "all"
+      ? documents
+      : documents.filter((d) => statusGroup(d) === filter);
 
   // Keep checking while anything is still being read, so "Reading" turns into
   // "Ready" (or "Needs attention") without a reload.
@@ -61,7 +70,12 @@ export function DocumentList({
             onClick={() => setFilter(f.id)}
             className="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap text-muted transition aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-[0_1px_2px_rgba(28,27,34,.08)] focus-visible:outline-2 focus-visible:outline-violet"
           >
-            {f.dot && <span className={`size-1.5 rounded-full ${f.dot}`} aria-hidden="true" />}
+            {f.dot && (
+              <span
+                className={`size-1.5 rounded-full ${f.dot}`}
+                aria-hidden="true"
+              />
+            )}
             {f.label}
             <span className="num text-faint">{counts[f.id]}</span>
           </button>
@@ -93,7 +107,15 @@ export function DocumentList({
   );
 }
 
-function Row({ doc, orgId, canRetry }: { doc: Document; orgId: string; canRetry: boolean }) {
+function Row({
+  doc,
+  orgId,
+  canRetry,
+}: {
+  doc: Document;
+  orgId: string;
+  canRetry: boolean;
+}) {
   const group = statusGroup(doc);
   return (
     <li className="px-4 py-3.5 md:grid md:grid-cols-[minmax(0,1fr)_180px_120px] md:items-center md:px-5">
@@ -107,7 +129,19 @@ function Row({ doc, orgId, canRetry }: { doc: Document; orgId: string; canRetry:
               {canRetry && <TryAgain orgId={orgId} documentId={doc.id} />}
             </>
           ) : (
-            <p className="text-[13px] text-muted">{metaLine(doc)}</p>
+            <>
+              <p className="text-[13px] text-muted">{metaLine(doc)}</p>
+              {group === "ready" && doc.warning && (
+                <p className="mt-0.5 flex items-start gap-1.5 text-[13px] text-amber">
+                  <TriangleAlert
+                    size={13}
+                    className="mt-[3px] shrink-0"
+                    aria-hidden="true"
+                  />
+                  {doc.warning}
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -128,7 +162,13 @@ function Row({ doc, orgId, canRetry }: { doc: Document; orgId: string; canRetry:
  * down for a minute), and uploading the same file again would be refused as a
  * duplicate, so this is the way out.
  */
-function TryAgain({ orgId, documentId }: { orgId: string; documentId: string }) {
+function TryAgain({
+  orgId,
+  documentId,
+}: {
+  orgId: string;
+  documentId: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -158,7 +198,9 @@ function TryAgain({ orgId, documentId }: { orgId: string; documentId: string }) 
       >
         <RotateCw
           size={13}
-          className={busy ? "animate-spin motion-reduce:animate-none" : undefined}
+          className={
+            busy ? "animate-spin motion-reduce:animate-none" : undefined
+          }
           aria-hidden="true"
         />
         {busy ? "Trying again" : "Try again"}
@@ -184,7 +226,11 @@ function Status({ group }: { group: StatusGroup }) {
   if (group === "reading") {
     return (
       <span className="flex items-center gap-1.5 text-[13px] font-medium text-amber">
-        <LoaderCircle size={15} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <LoaderCircle
+          size={15}
+          className="animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
         Reading
       </span>
     );
@@ -200,7 +246,10 @@ function Status({ group }: { group: StatusGroup }) {
 /** A small page outline with the file type on it, like the designs. */
 function FileBadge({ label }: { label: string }) {
   return (
-    <span aria-hidden="true" className="relative h-9 w-[30px] shrink-0 rounded-[5px] border border-line-strong bg-white">
+    <span
+      aria-hidden="true"
+      className="relative h-9 w-[30px] shrink-0 rounded-[5px] border border-line-strong bg-white"
+    >
       <span className="absolute right-[-5px] bottom-[5px] rounded-[3px] bg-ink px-1 py-px text-[8.5px] leading-tight font-semibold tracking-wide text-white">
         {label}
       </span>
@@ -220,12 +269,18 @@ function EmptyState() {
           <span className="h-1 w-7 rounded bg-[#EDEDF1]" />
         </span>
       </div>
-      <h2 className="mt-5 text-[16px] font-semibold">Add your first document</h2>
+      <h2 className="mt-5 text-[16px] font-semibold">
+        Add your first document
+      </h2>
       <p className="mt-1.5 max-w-[380px] text-[14px] text-muted">
-        Citadel answers questions from your policies, guides and FAQs, and cites the exact page each
-        answer comes from.
+        Citadel answers questions from your policies, guides and FAQs, and cites
+        the exact page each answer comes from.
       </p>
-      <Link href="?upload=1" scroll={false} className={buttonClass("primary", "mt-5")}>
+      <Link
+        href="?upload=1"
+        scroll={false}
+        className={buttonClass("primary", "mt-5")}
+      >
         <Plus size={16} aria-hidden="true" />
         Add documents
       </Link>

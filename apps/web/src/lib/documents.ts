@@ -7,6 +7,8 @@ export type Document = {
   size_bytes: number | null;
   status: "queued" | "processing" | "ready" | "failed";
   error: string | null;
+  /** Ready, but something about the text may make it harder to find. */
+  warning: string | null;
   page_count: number | null;
   created_at: string;
   processed_at: string | null;
