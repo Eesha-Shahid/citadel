@@ -109,7 +109,10 @@ async def keyword_search(
         _base_query(org_id, filters)
         .add_columns(rank)
         .where(Chunk.search_vector.op("@@")(terms))
-        .order_by(rank.desc(), Chunk.id)
+        # Ties are common: short questions often match several chunks equally.
+        # Break them by place in the document, which stays the same when a
+        # document is read again. Ids don't: they're new every time.
+        .order_by(rank.desc(), Chunk.position, Chunk.id)
         .limit(limit)
     )
     return [_hit(chunk, title, score) for chunk, title, score in rows]
