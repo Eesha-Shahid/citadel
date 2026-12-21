@@ -182,3 +182,22 @@ async def test_limit_is_respected(admin_engine):
     await handbook(admin_engine, acme)
 
     assert len(await search_as(acme, vector_search, REFUNDS, limit=2)) == 2
+
+
+async def test_keyword_ties_come_back_in_document_order(admin_engine):
+    """Equal scores must come back in the same order every run, or evals wobble.
+
+    Chunk ids are random, so ordering ties by id changes whenever a document is
+    read again. Its position in the document doesn't.
+    """
+    acme = await create_org(admin_engine, "acme")
+    doc = await add_doc(admin_engine, acme, "Handbook")
+    for position in [3, 0, 4, 1, 2]:  # stored out of order on purpose
+        await add_chunk(
+            admin_engine, acme, doc, "Refunds take fourteen days.", REFUNDS, position, position + 1
+        )
+
+    hits = await search_as(acme, keyword_search, "refunds", limit=5)
+
+    assert len({hit.score for hit in hits}) == 1  # a genuine five-way tie
+    assert [hit.page for hit in hits] == [1, 2, 3, 4, 5]
