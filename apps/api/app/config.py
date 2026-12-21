@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # background and can wait; a search has a person waiting, so it gives up sooner.
     embedding_timeout_seconds: float = 30.0
     embedding_query_timeout_seconds: float = 5.0
+    # An optional second model that reorders the top search results. Unset means off.
+    reranker_url: str | None = None
+    reranker_timeout_seconds: float = 5.0
 
 
 @lru_cache
