@@ -40,7 +40,6 @@ services:
       REDIS_URL: redis://redis:6379/0
       UPLOAD_DIR: /data/uploads
       EMBEDDINGS_URL: http://embeddings:80
-      RERANKER_URL: http://reranker:80
       # Where the tokenizer (under 1 MB) is kept after its first download.
       HF_HOME: /data/models
       # Windows bind mounts don't send file events, so poll for changes.
@@ -111,9 +110,14 @@ services:
       # on a slow connection. Once it answers, it counts as healthy right away.
       start_period: 600s
 
-  # An optional second model that reorders the top search results. Search works
-  # without it: if it's down or still starting, results keep their merged order.
+  # An optional second model that reorders the top search results. Measured: it
+  # lifted first-place accuracy from 78% to 88%, but took about 4 seconds and
+  # 3.7 GB per search on CPU, so it's off unless you ask for it:
+  #   docker compose --profile rerank up -d
+  #   docker compose exec -e RERANKER_URL=http://reranker:80 \
+  #     -e RERANKER_TIMEOUT_SECONDS=120 api uv run python -m evals.scoreboard
   reranker:
+    profiles: [rerank]
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
     command: --model-id BAAI/bge-reranker-base
     ports:
