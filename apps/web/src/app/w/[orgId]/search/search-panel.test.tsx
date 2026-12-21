@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SearchResponse, SearchResult } from "@/lib/search";
@@ -20,6 +20,10 @@ function result(overrides: Partial<SearchResult> = {}): SearchResult {
     text: "Refunds take fourteen days.",
     score: 0.03,
     matched_by: ["meaning", "words"],
+    headline: [
+      { text: "Refunds", match: true },
+      { text: " take fourteen days.", match: false },
+    ],
     ...overrides,
   };
 }
@@ -42,7 +46,8 @@ describe("SearchPanel", () => {
 
     ask("  How long do refunds take?  ");
 
-    expect(await screen.findByText("Refunds take fourteen days.")).toBeInTheDocument();
+    // The question's word is highlighted in the snippet.
+    expect((await screen.findByText("Refunds")).tagName).toBe("MARK");
     expect(screen.getByText("Refund policy")).toBeInTheDocument();
     expect(screen.getByText("Page 2")).toBeInTheDocument();
     expect(screen.getByText("Matched by meaning and words")).toBeInTheDocument();
@@ -83,15 +88,43 @@ describe("SearchPanel", () => {
     expect(screen.getByRole("button", { name: "Search" })).toBeEnabled();
   });
 
-  it("can open a long passage in full", async () => {
-    searchDocuments.mockResolvedValue(answer({ results: [result({ text: "Long. ".repeat(80) })] }));
+  it("can open a cut passage in full", async () => {
+    const cut = result({
+      text: "Our policy. Refunds take fourteen days. Ask the store.",
+      headline: [
+        { text: "… ", match: false },
+        { text: "Refunds", match: true },
+        { text: " take fourteen days. …", match: false },
+      ],
+    });
+    searchDocuments.mockResolvedValue(answer({ results: [cut] }));
     render(<SearchPanel orgId="org-1" documentCount={3} />);
 
     ask("refunds");
-    fireEvent.click(await screen.findByRole("button", { name: "Show the whole passage" }));
-
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true"),
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show the whole passage" }),
     );
+
+    expect(
+      await screen.findByText(
+        "Our policy. Refunds take fourteen days. Ask the store.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("has nothing more to show when the snippet is the whole passage", async () => {
+    searchDocuments.mockResolvedValue(answer());
+    render(<SearchPanel orgId="org-1" documentCount={3} />);
+
+    ask("refunds");
+    await screen.findByText("Refunds");
+
+    expect(
+      screen.queryByRole("button", { name: "Show the whole passage" }),
+    ).not.toBeInTheDocument();
   });
 });
