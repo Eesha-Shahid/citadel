@@ -8,7 +8,7 @@ Built one feature at a time. Each step ends with tests and a Medium post.
 | 1 | Tenants and auth: orgs, users, roles, row-level security, sign-in pages | ✅ Done |
 | 2 | Document ingestion pipeline | ✅ Done |
 | 3 | Retrieval: vector, keyword and hybrid search, filters, reranking | ✅ Done |
-| 4 | Answering with streamed citations | |
+| 4 | Answering with streamed citations | 🚧 In progress |
 | 5 | Hallucination control | |
 | 6 | Guardrails | |
 | 7 | Human-in-the-loop | |
@@ -50,7 +50,7 @@ Designed, but waiting for the feature that needs them. Each one comes back in it
 | 0 | Why I'm building a multi-tenant RAG platform | Draft after Step 0 |
 | 1 | Keeping tenants apart with Postgres row-level security | ✅ Published |
 | 2 | Turning messy PDFs into searchable knowledge | ✅ Published |
-| 3 | Why vector search alone wasn't enough | |
+| 3 | Why vector search alone wasn't enough | ✅ Published |
 | 4 | Making every answer show its sources | |
 | 5 | Teaching my RAG to say "I don't know" | |
 | 6 | Attacks hidden inside documents | |
