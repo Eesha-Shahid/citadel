@@ -248,3 +248,45 @@ Writing rules for the posts:
 - Small wrinkle: Try again shows on garbled files too, where retrying can't help. On the later list.
 - Typecheck caught a test fixture missing the new field. Vitest doesn't check types, so the tests passed anyway. CI runs both for a reason.
 
+## Retrieval: knowing which model made each vector
+
+- Vectors from two models can't be compared, and nothing crashes if you mix them. So every document now records `embedding_model`.
+- `python -m app.reembed` finds documents made by another model (or before we recorded it) and queues a job for each. The worker only redoes the vectors, not the reading or chunking, and swaps them in one transaction, so search never sees a half-done document.
+- Ran it for real: 3 documents queued, done in about 3 seconds each, then a second run said "Queued 0". Safe to run any time.
+- `IS DISTINCT FROM` instead of `!=`: in SQL, `NULL != 'x'` isn't true, it's unknown, so `!=` would have skipped exactly the old documents we wanted.
+
+## Retrieval: the scoreboard
+
+- A made-up company handbook (Larkspur Outdoor Co., 16 pages) and 32 questions, each labelled with the page that answers it. 10 exact terms, 13 paraphrases, 9 mixed. It runs through the real pipeline and the real model.
+- Results: hybrid found the right page first 81% of the time, vector 72%, keyword 69%. Keyword was perfect on exact terms, vector won on paraphrases, hybrid kept the best of both.
+- My first version of the scoring code missed nothing, but my first test document did: with only 16 chunks, "top 5" is a third of the handbook. hit@1 and MRR are the numbers to trust.
+- "Does Larkspur help pay for my professional development?" beat every search. The page says "learning budget". A vocabulary gap, the kind query rewriting is for.
+
+## Retrieval: the reranker I didn't ship
+
+- Added bge-reranker-base as a second TEI container. It reads the question and each passage together, so it's sharper than embeddings.
+- First run: it timed out. Search fell back to the merged order as designed, and the scoreboard refused to print a fake "rerank" row.
+- Measured with a long timeout: first-place hits 81% → 88%, paraphrases 54% → 77%. But 4.1 seconds and 3.7 GB per search on CPU, about 70 times slower than hybrid.
+- Decision: keep the code, switch it off (a Compose profile), try it again inside Ask. Measuring something and then saying no is a result too.
+
+## Retrieval: the scoreboard wobbled
+
+- Same handbook, same code: hybrid scored 81% one run and 78% the next.
+- 21 of 32 questions had tied keyword scores in their top 6. We broke ties by chunk id, which is random, and the scoreboard reads the handbook again each run, so the ties reshuffled.
+- Now ties break by position in the document. Two runs in a row gave identical numbers. Before comparing two settings, make sure one setting gives the same numbers twice.
+
+## Retrieval: the search page
+
+- A Search page with one box and a list of passages. The question stays in the page's state, never in the URL, because the API uses POST to keep questions out of logs and history.
+- Every state has a screen: before searching, loading, results, no matches, failure, degraded ("these results only match your words"), and no ready documents.
+- The sidebar now highlights the open page. That needed a tiny client component, because only the browser knows the current path.
+
+## Retrieval: showing why a result matched
+
+- Searching "Any employee from Cytomate?" returned the right CVs first, but the previews showed names and phone numbers, because chunks start at the top of the CV. The reason each result was there was hidden.
+- Postgres `ts_headline` picks the words around each match. Its fragment mode ends at the match ("Error LK-404 means…"), cutting off the answer. Its other mode starts at the match and loses the lead-in. I use the second and add 8 words before it myself.
+- Matches come back as `{text, match}` parts, not HTML, and React draws them in `<mark>`. Nothing in a document can turn into markup on the page.
+- Padding on `<mark>` split "LK-404" into "LK -404". A same-colour ring looks the same and takes no space.
+- The question I got next: "Muhammad's CV shouldn't be here, right?" It's there because search always fills its slots with the nearest passages. Now it shows no highlights and says "matched by meaning", so it reads as a weak match. A real cut-off has to be measured, and deciding "only Eesha and Abdul" is the answering step's job.
+- Feature 3 done. 173 API tests, 98 web tests.
+

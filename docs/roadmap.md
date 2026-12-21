@@ -7,7 +7,7 @@ Built one feature at a time. Each step ends with tests and a Medium post.
 | 0 | Foundation: repo, Docker Compose, API and web skeletons, CI | ✅ Done |
 | 1 | Tenants and auth: orgs, users, roles, row-level security, sign-in pages | ✅ Done |
 | 2 | Document ingestion pipeline | ✅ Done |
-| 3 | Retrieval: vector, keyword and hybrid search, filters, reranking | 🚧 In progress |
+| 3 | Retrieval: vector, keyword and hybrid search, filters, reranking | ✅ Done |
 | 4 | Answering with streamed citations | |
 | 5 | Hallucination control | |
 | 6 | Guardrails | |
@@ -36,6 +36,12 @@ Designed, but waiting for the feature that needs them. Each one comes back in it
 - Per-document permissions (groups, "only HR sees salary bands")
 - Query rewriting, multi-query and HyDE (need the answering model)
 - Diversity in results (MMR) and contextual chunk headers, if measurements show they help
+- A relevance cut-off for search, picked from scoreboard data (questions with no answer), not by eye
+- The reranker inside Ask, where an LLM already takes seconds: measured at 78% → 88% first-place hits, but 4 s and 3.7 GB per search on CPU
+- Search filters in the app (the API already filters by document, file type and date)
+- A bigger eval set: more documents and questions, so hit@5 stops being easy
+- Check at startup that the embeddings service runs the model we record (TEI's /info)
+- Move to tokenizers 1.x (pinned below 1.0, which removed methods we use)
 
 ## Medium series: "Building Citadel"
 
