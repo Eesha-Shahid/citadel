@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     # An optional second model that reorders the top search results. Unset means off.
     reranker_url: str | None = None
     reranker_timeout_seconds: float = 5.0
+    # The language model that writes answers. "ollama" runs locally (free and
+    # private, slow on CPU); a hosted provider can be switched on later.
+    llm_provider: str = "ollama"
+    llm_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:3b"
+    # How long to wait for the next piece of an answer. On CPU the first words
+    # can take a while, so this is generous; a hung model still gets cut off.
+    llm_timeout_seconds: float = 120.0
+    llm_max_tokens: int = 600
 
 
 @lru_cache
