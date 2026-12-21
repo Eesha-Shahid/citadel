@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import Select, cast, func, literal, select, text
+from sqlalchemy import ColumnElement, Select, cast, func, literal, select, text
 from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -85,6 +85,22 @@ async def vector_search(
     return sorted(hits, key=lambda hit: hit.score, reverse=True)
 
 
+async def any_word_query(session: AsyncSession, query: str) -> ColumnElement | None:
+    """A Postgres search that matches *any* of the question's words, or None.
+
+    Postgres search normally requires *every* word. Real questions ("how long do
+    refunds take?") almost never appear word for word in one chunk, so that finds
+    nothing. Instead: reduce the question to its search words (dropping filler like
+    "how" and "do", and stemming "refunds" to "refund"), then match any of them.
+    None means the question was only filler words, so there's nothing to match.
+    """
+    words = await session.scalar(select(func.tsvector_to_array(func.to_tsvector("english", query))))
+    if not words:
+        return None
+    any_word = " | ".join("'" + word.replace("'", "''") + "'" for word in words)
+    return cast(literal(any_word), TSQUERY)
+
+
 async def keyword_search(
     session: AsyncSession,
     org_id: uuid.UUID,
@@ -93,15 +109,9 @@ async def keyword_search(
     filters: Filters | None = None,
 ) -> list[Hit]:
     """The chunks that contain any of the question's words, best matches first."""
-    # Postgres search normally requires *every* word. Real questions ("how long do
-    # refunds take?") almost never appear word for word in one chunk, so that finds
-    # nothing. Instead: reduce the question to its search words (dropping filler like
-    # "how" and "do", and stemming "refunds" to "refund"), then match *any* of them.
-    words = await session.scalar(select(func.tsvector_to_array(func.to_tsvector("english", query))))
-    if not words:
+    terms = await any_word_query(session, query)
+    if terms is None:
         return []  # only filler words, nothing to search for
-    any_word = " | ".join("'" + word.replace("'", "''") + "'" for word in words)
-    terms = cast(literal(any_word), TSQUERY)
 
     # ts_rank_cd rewards chunks that contain more of the words, often and close together.
     rank = func.ts_rank_cd(Chunk.search_vector, terms)
