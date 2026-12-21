@@ -25,6 +25,7 @@ function doc(overrides: Partial<Document> = {}): Document {
     size_bytes: 1000,
     status: "failed",
     error: "Something went wrong while reading this file. Try again in a minute.",
+    warning: null,
     page_count: null,
     created_at: "2026-12-17T08:00:00Z",
     processed_at: null,
@@ -74,5 +75,22 @@ describe("Try again", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach Citadel");
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
     expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("Warnings", () => {
+  it("shows on documents that are ready but may be hard to search", () => {
+    const warning = "Words run together on page 2, so search may miss some of them.";
+    render(
+      <DocumentList
+        orgId="org-1"
+        documents={[doc({ status: "ready", error: null, page_count: 3, warning })]}
+        canRetry
+      />,
+    );
+
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    // A warning isn't a failure: the document is still Ready and searchable.
+    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
   });
 });
