@@ -236,3 +236,15 @@ Writing rules for the posts:
 - Uploading a failed file again now says to use Try again instead.
 - Found while testing: if Redis is down during an upload, the document is saved but its job is lost, so it says Reading forever. The fix is an outbox table. It's on the later list.
 
+## Retrieval: checking text before it's embedded
+
+- Divine asked on post #2 whether I check extracted text automatically. I didn't. Now every page is checked after extraction and before chunking.
+- Bad text never crashes anything. It gets chunked, embedded and stored like good text, and it just can't be found. That silence is the reason to check.
+- Garbled pages (`(cid:12)` codes, broken characters, mostly symbols) are skipped, so they can't add noise to search. If every page is garbled, the document fails with a reason and advice.
+- Glued words are kept but flagged: "Words run together on page 1, so search may miss some of them." A document can now be Ready with a warning, in amber, not red.
+- My first glued-words check missed the exact bug from post #2. A fully glued line is one giant "word", and I was counting words: 1 bad word out of 1. Counting letters in glued runs fixed it. There's now a test that rebuilds that bug with pdfplumber's old setting.
+- Calibrated on real data: 0 false alarms on the 8 CV chunks from a real search. Links, emails, long real words and tables of numbers all pass.
+- Tested in the app with two files: a glued one became Ready with a warning, a garbled one went to Needs attention.
+- Small wrinkle: Try again shows on garbled files too, where retrying can't help. On the later list.
+- Typecheck caught a test fixture missing the new field. Vitest doesn't check types, so the tests passed anyway. CI runs both for a reason.
+
