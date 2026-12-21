@@ -15,6 +15,11 @@ class SearchRequest(BaseModel):
     added_after: datetime | None = None
 
 
+class HeadlinePart(BaseModel):
+    text: str
+    match: bool  # one of the question's words: draw it highlighted
+
+
 class SearchResult(BaseModel):
     chunk_id: uuid.UUID
     document_id: uuid.UUID
@@ -24,6 +29,8 @@ class SearchResult(BaseModel):
     score: float
     # Which search found it. Both means it matched by meaning and by words.
     matched_by: list[Literal["meaning", "words"]]
+    # The part of the passage that shows why it matched, with matching words marked.
+    headline: list[HeadlinePart]
 
 
 class SearchResponse(BaseModel):

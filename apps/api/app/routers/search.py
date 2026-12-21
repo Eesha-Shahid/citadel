@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends
 from app.deps import OrgContext, SessionDep, require_role
 from app.ingestion.embedding import Embedder, get_embedder
 from app.models import Role
+from app.retrieval.headlines import headlines
 from app.retrieval.hybrid import hybrid_search
 from app.retrieval.search import Filters
-from app.schemas.search import SearchRequest, SearchResponse, SearchResult
+from app.schemas.search import HeadlinePart, SearchRequest, SearchResponse, SearchResult
 
 router = APIRouter(prefix="/orgs/{org_id}/search", tags=["search"])
 
@@ -27,6 +28,7 @@ async def search(
         added_after=body.added_after,
     )
     outcome = await hybrid_search(session, ctx.org.id, body.query, embedder, body.limit, filters)
+    snippets = await headlines(session, body.query, outcome.hits)
     return SearchResponse(
         query=body.query,
         degraded=outcome.degraded,
@@ -39,6 +41,10 @@ async def search(
                 text=hit.text,
                 score=hit.score,
                 matched_by=list(hit.via),
+                headline=[
+                    HeadlinePart(text=part.text, match=part.match)
+                    for part in snippets[hit.chunk_id]
+                ],
             )
             for hit in outcome.hits
         ],
