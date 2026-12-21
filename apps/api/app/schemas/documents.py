@@ -14,6 +14,7 @@ class DocumentOut(BaseModel):
     size_bytes: int | None
     status: str
     error: str | None
+    warning: str | None
     page_count: int | None
     created_at: datetime
     processed_at: datetime | None

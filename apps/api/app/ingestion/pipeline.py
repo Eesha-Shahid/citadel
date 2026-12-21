@@ -11,6 +11,7 @@ from app.db import SessionLocal
 from app.ingestion.chunking import chunk_pages
 from app.ingestion.embedding import Embedder
 from app.ingestion.extract import ExtractionError, extract_pages
+from app.ingestion.quality import ALL_GARBLED, check_pages
 from app.models import Chunk, Document, DocumentStatus
 from app.rls import set_current_org
 from app.storage import Storage
@@ -48,7 +49,15 @@ async def ingest_document(
             # Reading, chunking and embedding are slow and block. Threads keep
             # the worker responsive while they run.
             pages = await asyncio.to_thread(extract_pages, data, document.content_type)
-            drafts = await asyncio.to_thread(chunk_pages, pages, embedder.count_tokens)
+
+            # Check the text before it's embedded. Garbled pages are skipped, so
+            # they can't add noise to search. Glued words are kept, but flagged.
+            quality = check_pages(pages)
+            if quality.all_unreadable:
+                raise ExtractionError(ALL_GARBLED)
+            readable = [p for p in pages if p.number not in quality.unreadable_pages]
+
+            drafts = await asyncio.to_thread(chunk_pages, readable, embedder.count_tokens)
             vectors = await asyncio.to_thread(embedder.embed, [d.text for d in drafts])
 
             # A retry may find chunks from an earlier, half-finished try. Start clean.
@@ -67,6 +76,7 @@ async def ingest_document(
             )
             document.status = DocumentStatus.READY
             document.embedding_model = embedder.model
+            document.warning = quality.warning()
             document.page_count = pages[-1].number
             document.processed_at = datetime.now(UTC)
             await session.commit()
