@@ -1,3 +1,6 @@
+/** A piece of a passage's snippet. Matches are the question's own words. */
+export type HeadlinePart = { text: string; match: boolean };
+
 /** One passage that matched, as the API sends it. Matches SearchResult in the API. */
 export type SearchResult = {
   chunk_id: string;
@@ -8,6 +11,8 @@ export type SearchResult = {
   score: number;
   /** Which search found it. Both means it matched by meaning and by words. */
   matched_by: ("meaning" | "words")[];
+  /** The part that shows why it matched: the words around each match. */
+  headline: HeadlinePart[];
 };
 
 export type SearchResponse = {

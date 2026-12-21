@@ -1,10 +1,11 @@
 "use client";
 
 import { Search, TriangleAlert } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, Fragment, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
+  type HeadlinePart,
   matchedByLabel,
   type SearchResponse,
   type SearchResult,
@@ -151,7 +152,8 @@ function Results({ data }: { data: SearchResponse }) {
 
 function Passage({ result }: { result: SearchResult }) {
   const [open, setOpen] = useState(false);
-  const long = result.text.length > 320;
+  // The snippet says "…" wherever it skipped text, so then there's more to show.
+  const cut = result.headline.some((part) => part.text.includes("…"));
 
   return (
     <li className="px-5 py-4">
@@ -159,16 +161,14 @@ function Passage({ result }: { result: SearchResult }) {
         <span className="text-[14px] font-medium">{result.document_title}</span>
         <span className="num text-[13px] text-muted">Page {result.page}</span>
       </div>
-      <p
-        className={`mt-1.5 text-[14px] leading-[1.6] whitespace-pre-line ${open ? "" : "line-clamp-4"}`}
-      >
-        {result.text}
+      <p className="mt-1.5 text-[14px] leading-[1.6] whitespace-pre-line">
+        {open ? result.text : <Headline parts={result.headline} />}
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-[12px] text-faint">
           {matchedByLabel(result.matched_by)}
         </span>
-        {long && (
+        {cut && (
           <button
             type="button"
             onClick={() => setOpen(!open)}
@@ -180,6 +180,27 @@ function Passage({ result }: { result: SearchResult }) {
         )}
       </div>
     </li>
+  );
+}
+
+/**
+ * The snippet, with the question's words highlighted. React escapes every
+ * part as plain text, so nothing in a document can turn into HTML here.
+ */
+function Headline({ parts }: { parts: HeadlinePart[] }) {
+  return parts.map((part, i) =>
+    part.match ? (
+      <mark
+        key={i}
+        // A same-colour ring instead of padding: it looks padded but takes no
+        // space, so "LK" + "-404" stay one word instead of "LK -404".
+        className="rounded-[2px] bg-violet-soft text-violet-deep shadow-[0_0_0_2px_var(--color-violet-soft)]"
+      >
+        {part.text}
+      </mark>
+    ) : (
+      <Fragment key={i}>{part.text}</Fragment>
+    ),
   );
 }
 
