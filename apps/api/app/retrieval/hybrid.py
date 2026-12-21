@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ingestion.embedding import Embedder, EmbeddingServiceError
+from app.retrieval.rerank import Reranker, RerankerError
 from app.retrieval.search import Filters, Hit, keyword_search, vector_search
 
 log = logging.getLogger(__name__)
@@ -15,6 +16,9 @@ log = logging.getLogger(__name__)
 # The standard value from the paper that introduced RRF. It decides how much
 # being ranked 1st beats being ranked 10th. Bigger k flattens the difference.
 RRF_K = 60
+# How many of the merged results the reranker reorders. More finds more, but
+# every extra passage costs time: the reranker reads each one with the question.
+RERANK_CANDIDATES = 20
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,8 @@ class SearchOutcome:
     hits: list[Hit]
     # True when only keyword search ran, because the embeddings service was down.
     degraded: bool = False
+    # True when the reranker reordered the results.
+    reranked: bool = False
 
 
 def reciprocal_rank_fusion(ranked: dict[str, list[Hit]], k: int = RRF_K) -> list[Hit]:
@@ -56,6 +62,7 @@ async def hybrid_search(
     embedder: Embedder,
     limit: int = 8,
     filters: Filters | None = None,
+    reranker: Reranker | None = None,
 ) -> SearchOutcome:
     """Search by meaning and by words, then merge the two lists.
 
@@ -81,4 +88,22 @@ async def hybrid_search(
         )
 
     ranked["words"] = await keyword_search(session, org_id, query, candidates, filters)
-    return SearchOutcome(reciprocal_rank_fusion(ranked)[:limit], degraded)
+    merged = reciprocal_rank_fusion(ranked)
+
+    if reranker is None or not merged:
+        return SearchOutcome(merged[:limit], degraded)
+
+    pool = merged[:RERANK_CANDIDATES]
+    try:
+        scores = await asyncio.to_thread(reranker.rerank, query, [hit.text for hit in pool])
+    except RerankerError:
+        # Worse order beats no answer: keep the merged order.
+        log.warning("Reranker unavailable. Keeping the merged order.", exc_info=True)
+        return SearchOutcome(merged[:limit], degraded)
+
+    reordered = sorted(
+        (replace(hit, score=s) for hit, s in zip(pool, scores, strict=True)),
+        key=lambda hit: hit.score,
+        reverse=True,
+    )
+    return SearchOutcome(reordered[:limit], degraded, reranked=True)
