@@ -141,6 +141,10 @@ services:
   # while the model downloads, and asking says it isn't ready yet.
   llm:
     image: ollama/ollama:0.40.25
+    environment:
+      # Keep the model in memory. Ollama unloads it after 5 idle minutes by
+      # default, and loading it again cost 46 seconds on the first question.
+      OLLAMA_KEEP_ALIVE: 24h
     ports:
       - "11434:11434"
     volumes:
