@@ -50,6 +50,13 @@ class Settings(BaseSettings):
     # can take a while, so this is generous; a hung model still gets cut off.
     llm_timeout_seconds: float = 120.0
     llm_max_tokens: int = 600
+    # The model's working memory for one question: instructions + sources +
+    # question + answer. Ollama silently drops the start of anything longer,
+    # so we set it ourselves and keep every prompt inside it.
+    llm_context_tokens: int = 4096
+    # How many passages go to the model. On a laptop CPU each 400-token passage
+    # costs about 8 seconds of reading before the first word.
+    answer_sources: int = 4
 
 
 @lru_cache
